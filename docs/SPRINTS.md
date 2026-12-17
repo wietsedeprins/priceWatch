@@ -2,15 +2,15 @@
 
 > Letterlijk overgenomen uit spec §8. Geef Claude Code telkens de prompt van de volgende sprint.
 
-| Sprint | Resultaat |
-|---|---|
-| 0 – Foundation | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, basisdocumentatie |
-| 1 – Backend & Database | Datamodel, authenticatie, productbeheer, API en prijsregels |
-| 2 – Discovery Engine | Zoekproviders, BE/NL/DE/FR, productmatching en prijsverwerking |
-| 3 – Price Engine | Scheduler, prijshistoriek, drempelcontrole en alerts |
-| 4 – Notifications & PWA | SMTP, Web Push, service worker en notificatiebeheer |
-| 5 – Dashboard & MCP | Dashboard, grafieken, productbeheer en 16 MCP-tools |
-| 6 – Production | Security, back-ups, monitoring, VPS en end-to-endtests |
+| Sprint                  | Resultaat                                                                  |
+| ----------------------- | -------------------------------------------------------------------------- |
+| 0 – Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, basisdocumentatie |
+| 1 – Backend & Database  | Datamodel, authenticatie, productbeheer, API en prijsregels                |
+| 2 – Discovery Engine    | Zoekproviders, BE/NL/DE/FR, productmatching en prijsverwerking             |
+| 3 – Price Engine        | Scheduler, prijshistoriek, drempelcontrole en alerts                       |
+| 4 – Notifications & PWA | SMTP, Web Push, service worker en notificatiebeheer                        |
+| 5 – Dashboard & MCP     | Dashboard, grafieken, productbeheer en 16 MCP-tools                        |
+| 6 – Production          | Security, back-ups, monitoring, VPS en end-to-endtests                     |
 
 **Aanbevolen volgorde:** lokaal eerst Sprint 0 en 1 → discovery testen met mockprovider, daarna
 één echte zoekprovider → prijscontrole valideren met vijf echte producten uit verschillende
@@ -219,6 +219,7 @@ Do not deploy or push without explicit approval. Report release status.
 ```
 
 ## Officiële documentatie
+
 - MCP TypeScript SDK: https://github.com/modelcontextprotocol/typescript-sdk
 - BullMQ Job Schedulers: https://docs.bullmq.io/guide/job-schedulers
 - Web Push API: https://developer.mozilla.org/en-US/docs/Web/API/Push_API

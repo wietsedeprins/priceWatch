@@ -5,26 +5,27 @@
 
 ## Tools (16)
 
-| Tool | Functie |
-|---|---|
-| `add_product` | Product toevoegen |
-| `update_product` | Product wijzigen |
-| `remove_product` | Product deactiveren |
-| `list_products` | Gevolgde producten tonen |
-| `get_product` | Productdetails ophalen |
-| `search_product` | Nieuwe aanbiedingen zoeken |
-| `run_price_check` | Controle onmiddellijk starten |
-| `get_product_prices` | Actuele prijzen ophalen |
-| `get_price_history` | Prijshistoriek ophalen |
-| `set_price_threshold` | Doelprijs instellen |
-| `get_best_offer` | Goedkoopste aanbieding tonen |
-| `get_active_alerts` | Actieve meldingen ophalen |
-| `get_savings_report` | Besparingsrapport |
-| `get_search_status` | Zoekstatus ophalen |
-| `get_system_status` | Systeemstatus ophalen |
-| `update_notification_settings` | E-mail en push beheren |
+| Tool                           | Functie                       |
+| ------------------------------ | ----------------------------- |
+| `add_product`                  | Product toevoegen             |
+| `update_product`               | Product wijzigen              |
+| `remove_product`               | Product deactiveren           |
+| `list_products`                | Gevolgde producten tonen      |
+| `get_product`                  | Productdetails ophalen        |
+| `search_product`               | Nieuwe aanbiedingen zoeken    |
+| `run_price_check`              | Controle onmiddellijk starten |
+| `get_product_prices`           | Actuele prijzen ophalen       |
+| `get_price_history`            | Prijshistoriek ophalen        |
+| `set_price_threshold`          | Doelprijs instellen           |
+| `get_best_offer`               | Goedkoopste aanbieding tonen  |
+| `get_active_alerts`            | Actieve meldingen ophalen     |
+| `get_savings_report`           | Besparingsrapport             |
+| `get_search_status`            | Zoekstatus ophalen            |
+| `get_system_status`            | Systeemstatus ophalen         |
+| `update_notification_settings` | E-mail en push beheren        |
 
 ## Resources en prompts
+
 - Resources: `pricewatch://products`, `pricewatch://alerts`, `pricewatch://settings`, `pricewatch://system`
 - Prompts: `daily_price_report`, `find_best_price`, `analyze_price_history`
 
@@ -81,6 +82,7 @@ Controleer bij implementatie de actuele SDK-API (bv. `registerTool` vs. `tool`) 
 officiële documentatie: https://github.com/modelcontextprotocol/typescript-sdk
 
 ## Transport en beveiliging
+
 - STDIO voor lokale Claude Code-ontwikkeling.
 - Streamable HTTP voor VPS en externe MCP-clients (poort 3005, Caddy-route `/mcp`).
 - Remote transport uitsluitend via HTTPS; valideer Origin- en Host-headers.
@@ -90,6 +92,7 @@ officiële documentatie: https://github.com/modelcontextprotocol/typescript-sdk
 - Belangrijke mutaties loggen (auditlog via de API).
 
 ## Lokale Claude Code-configuratie
+
 Zie `.mcp.json.example`. Remote toevoegen:
 
 ```bash

@@ -1,6 +1,7 @@
 # PriceWatch OS - Claude Code Instructions
 
 ## Project
+
 Automated product price monitoring with future commercial SaaS capabilities.
 Goal: a self-contained platform that discovers products and offers daily, compares
 total prices and alerts as soon as a configured threshold is reached.
@@ -10,6 +11,7 @@ Source of truth for the full specification:
 Derived working docs live in `docs/` (see "Documentation map" below).
 
 ## Architecture
+
 - TypeScript monorepo (pnpm workspaces), modular monolith + separate workers + MCP service
 - Next.js + React frontend (responsive PWA, Dutch UI)
 - Fastify backend API
@@ -21,6 +23,7 @@ Derived working docs live in `docs/` (see "Documentation map" below).
 - SMTP e-mail, Web Push (VAPID), Recharts, Caddy, Docker Compose
 
 Target layout:
+
 ```
 apps/{web,api,worker,notification-worker}
 packages/{database,shared,discovery,price-engine,notifications,auth}
@@ -30,6 +33,7 @@ docs/  tests/integration/  tests/e2e/
 ```
 
 ## Initial configuration
+
 - One initial user (data model is multi-user ready: everything personal is keyed on user_id)
 - Maximum 25 active tracked products (enforced server-side: API, MCP and DB/transaction logic)
 - Countries: BE, NL, DE, FR (search languages: BE nl+fr, NL nl, DE de, FR fr)
@@ -40,6 +44,7 @@ docs/  tests/integration/  tests/e2e/
 - Default condition: NEW (USED/REFURBISHED as opt-in extensions)
 
 ## Development principles
+
 1. Inspect before modifying.
 2. Never destroy existing functionality.
 3. Use strict TypeScript and Zod.
@@ -56,6 +61,7 @@ docs/  tests/integration/  tests/e2e/
 14. Keep the system operational without Claude (ANTHROPIC_API_KEY is optional).
 
 ## Discovery rules
+
 - Support BE, NL, DE and FR.
 - Use configurable search providers behind the common `DiscoveryProvider` interface.
 - Provider priority: Search API -> official feeds / retailer APIs -> JSON-LD -> Playwright.
@@ -67,11 +73,13 @@ docs/  tests/integration/  tests/e2e/
 - Tests use a mock provider; unit tests must never require paid APIs.
 
 ## Pricing
+
 - Total price = product price + shipping + mandatory extra costs, for delivery in Belgium.
 - Unknown shipping is `UNKNOWN`, never silently 0.
 - Check VAT incl/excl, discount codes, free-shipping thresholds and deliverability to BE.
 
 ## Alerts
+
 - Compare total purchase price.
 - Unknown shipping cannot trigger a confirmed threshold alert.
 - Only verified offers with a sufficient match score may alert (score alone is not enough).
@@ -81,6 +89,7 @@ docs/  tests/integration/  tests/e2e/
 - Retry safely (idempotency keys per notification delivery).
 
 ## MCP
+
 - Communicate through backend API.
 - No direct database access.
 - Validate all tool input.
@@ -89,6 +98,7 @@ docs/  tests/integration/  tests/e2e/
 - No arbitrary shell execution.
 
 ## Git workflow
+
 - Work on feature branches (in this cloud environment: `claude/hopeful-cannon-j4ohvb`).
 - Never force push or reset user changes.
 - Run tests before committing.
@@ -97,24 +107,65 @@ docs/  tests/integration/  tests/e2e/
 - Never commit secrets (`.env`, keys, VAPID private key).
 
 ## Commands
-_Not available yet - fill in during Sprint 0 (pnpm install, dev, test, lint, typecheck,
-prisma generate/migrate, docker compose)._
+
+Requirements: Node.js 22 LTS (`.nvmrc`), pnpm 10.28 (`packageManager`), Docker.
+
+```bash
+pnpm install                 # also runs `prisma generate` (root postinstall)
+cp .env.example .env         # local defaults work out of the box
+pnpm docker:dev:up           # PostgreSQL 17 + Redis 7 on 127.0.0.1 (docker-compose.dev.yml)
+pnpm db:migrate              # prisma migrate dev (create/apply migrations locally)
+pnpm dev                     # web :3000, api :3001, worker :3002, notification-worker :3003
+
+pnpm lint && pnpm typecheck && pnpm test   # must pass before every commit
+pnpm test:integration        # needs docker:dev:up; real PostgreSQL/Redis/BullMQ
+pnpm build                   # all packages + apps (Next.js standalone)
+pnpm format                  # prettier
+
+pnpm --filter @pricewatch/mcp dev          # MCP server on STDIO (dev)
+docker compose --profile migrate build     # production images (+ migrate job)
+docker compose --profile migrate run --rm migrate   # production migrations (separate step)
+```
+
+## Conventions (established in Sprint 0)
+
+- Packages are ESM, `@pricewatch/<name>`. Workspace packages export `src/*.ts` under the
+  `development` condition (dev/tests/typecheck need no build) and `dist/` otherwise.
+  Relative imports use `.js` extensions (NodeNext).
+- Prisma **7.10.1 pinned** (`prisma` in root devDependencies, `@prisma/client` +
+  `@prisma/adapter-pg` in `packages/database`). Generator `prisma-client` outputs to
+  `packages/database/src/generated` (gitignored). DB URL lives in `prisma.config.ts`.
+  `.pnpmfile.cjs` strips the optional peers of `@prisma/client` to keep images lean.
+- Env vars are validated with Zod via `loadEnv()` from `@pricewatch/shared`; never read
+  `process.env` directly in app code.
+- Logging: pino via `createLogger()` (JSON in production, `LOG_PRETTY=true` locally,
+  secrets redacted). MCP logs to stderr (stdout carries the STDIO protocol).
+- API errors: throw `AppError` subclasses from `@pricewatch/shared`; the central handler
+  maps them to `{ error: { code, message, details?, requestId } }`. Zod errors -> 400.
+- Health: API `/api/health` (deps, 503 when degraded) and `/api/health/live`; workers and
+  MCP serve `/health` and `/health/live` on an internal port.
+- Apps take their dependencies via injection (`buildApp({ logger, checks })`) so unit tests
+  run without infrastructure.
+- Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
+  `init: true`, healthchecks, resource limits. Only Caddy publishes ports.
 
 ## Sprint status
-| Sprint | Scope | Status |
-|---|---|---|
-| 0 - Foundation | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Not started |
-| 1 - Backend & Database | Data model, auth, product management, API, price rules | Not started |
-| 2 - Discovery Engine | Providers, BE/NL/DE/FR, matching, price processing | Not started |
-| 3 - Price Engine | Scheduler, price history, threshold checks, alerts | Not started |
-| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management | Not started |
-| 5 - Dashboard & MCP | Dashboard, charts, product management, 16 MCP tools | Not started |
-| 6 - Production | Security, backups, monitoring, VPS, E2E tests | Not started |
+
+| Sprint                  | Scope                                                              | Status      |
+| ----------------------- | ------------------------------------------------------------------ | ----------- |
+| 0 - Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Done        |
+| 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Not started |
+| 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Not started |
+| 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Not started |
+| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Not started |
+| 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Not started |
+| 6 - Production          | Security, backups, monitoring, VPS, E2E tests                      | Not started |
 
 Sprint prompts: `docs/SPRINTS.md`. Recommended: do Sprint 0 + 1 first; build and test the
 discovery engine (highest risk) in isolation before the rest depends on it.
 
 ## Documentation map
+
 - `docs/ARCHITECTURE.md` - components, containers, country profiles, daily schedule
 - `docs/DATABASE.md` - entities, relations, reference Prisma schema, implementation rules
 - `docs/API.md` - backend endpoints (Sprint 1 scope)
@@ -125,6 +176,7 @@ discovery engine (highest risk) in isolation before the rest depends on it.
 - `docs/SPRINTS.md` - sprint planning and prompts
 
 ## Completion report
+
 Report implemented functionality, changed files, migrations,
 tests and results, Docker status, known issues and next sprint.
 Do not claim tests passed without running them.

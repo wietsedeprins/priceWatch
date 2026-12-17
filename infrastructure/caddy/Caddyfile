@@ -1,0 +1,23 @@
+# PriceWatch OS - reverse proxy. Only Caddy is publicly reachable (80/443).
+# APP_DOMAIN comes from .env (e.g. pricewatch.example.be). Use "localhost" for a local test.
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# MCP: Streamable HTTP transport (authenticated; implemented in Sprint 5).
+	@mcp path /mcp /mcp/*
+	handle @mcp {
+		reverse_proxy mcp:3005
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}

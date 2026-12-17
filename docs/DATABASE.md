@@ -9,17 +9,17 @@ gegevens worden aan `user_id` gekoppeld.
 
 ## Tabellen
 
-| Groep | Tabellen |
-|---|---|
-| Gebruikers | users, user_settings |
-| Productcatalogus | products, product_identifiers |
-| Monitoring | tracked_products, price_rules |
-| Webshops | retailers, retailer_domains |
-| Aanbiedingen | product_offers, price_observations |
-| Discovery | search_sources, search_runs, search_results |
-| Alerts | alerts, alert_events |
-| Notificaties | notification_channels, push_subscriptions, notification_logs |
-| Systeem | audit_logs, system_settings, outbox_events |
+| Groep            | Tabellen                                                     |
+| ---------------- | ------------------------------------------------------------ |
+| Gebruikers       | users, user_settings                                         |
+| Productcatalogus | products, product_identifiers                                |
+| Monitoring       | tracked_products, price_rules                                |
+| Webshops         | retailers, retailer_domains                                  |
+| Aanbiedingen     | product_offers, price_observations                           |
+| Discovery        | search_sources, search_runs, search_results                  |
+| Alerts           | alerts, alert_events                                         |
+| Notificaties     | notification_channels, push_subscriptions, notification_logs |
+| Systeem          | audit_logs, system_settings, outbox_events                   |
 
 ## Relatiemodel
 
@@ -43,6 +43,7 @@ USERS 1---N AUDIT_LOGS
 ```
 
 ## Aanvullende implementatieregels
+
 - Deterministische `dedupeKey` op basis van gebruiker, product, aanbieding, regeltype en prijsniveau.
 - Alerts en outbox-events transactioneel aanmaken.
 - Unieke constraints voor notificatieleveringen om dubbele verzending te voorkomen.
@@ -52,9 +53,14 @@ USERS 1---N AUDIT_LOGS
   op `ProductIdentifier` is globaal en moet bij commerciële multi-tenant inzet herzien worden.
 
 ## Aandachtspunten bij implementatie (open punten)
-- **Prisma-versie:** kies één consistente versie en pin de dependency. Bij Prisma 6+/7 de
-  bijhorende datasource-URL-configuratie gebruiken (bv. `prisma.config.ts`) i.p.v. blind
-  het voorbeeld hieronder over te nemen. Upgrade later bewust.
+
+- **Prisma-versie (beslist in Sprint 0):** Prisma **7.10.1**, exact gepind. Gevolgen t.o.v.
+  het referentieschema hieronder:
+  - generator `prisma-client` (niet `prisma-client-js`) met `output = "../src/generated/prisma"`;
+  - geen `url` in het `datasource`-blok: de URL staat in `packages/database/prisma.config.ts`;
+  - runtime via driver adapter `@prisma/adapter-pg` (`createPrismaClient()`), geen Rust-engine.
+    Upgrade later bewust (alle drie de Prisma-pakketten samen).
+- Sprint 0 bevat enkel `system_settings` (migratie `init`); het volledige model volgt in Sprint 1.
 - `NotificationLog` heeft in de referentie enkel een index op `(alertId, channelId)`;
   maak hiervan (of van een expliciete idempotency key) een **unieke** constraint.
 - `role` is een `String`; overweeg een enum.

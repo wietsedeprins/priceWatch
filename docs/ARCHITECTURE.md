@@ -4,20 +4,21 @@
 
 ## Functionele specificaties
 
-| Onderdeel | Specificatie |
-|---|---|
-| Gebruikers | Eén initiële gebruiker; architectuur voorbereid op meerdere gebruikers |
-| Producten | Maximaal 25 actieve producten in de eerste versie |
-| Zoeklanden | BE, NL, DE en FR |
-| Zoekmethode | Automatische discovery via configureerbare providers |
-| Frequentie | Dagelijks om 07:00 lokale Belgische tijd |
-| Notificaties | E-mail en Web Push |
-| Conditie | Nieuw als standaard; refurbished/used als uitbreidbare opties |
-| Dashboard | Next.js, responsive PWA, Nederlands |
-| Valuta | EUR |
-| Hosting | Europese VPS met Docker Compose |
+| Onderdeel    | Specificatie                                                           |
+| ------------ | ---------------------------------------------------------------------- |
+| Gebruikers   | Eén initiële gebruiker; architectuur voorbereid op meerdere gebruikers |
+| Producten    | Maximaal 25 actieve producten in de eerste versie                      |
+| Zoeklanden   | BE, NL, DE en FR                                                       |
+| Zoekmethode  | Automatische discovery via configureerbare providers                   |
+| Frequentie   | Dagelijks om 07:00 lokale Belgische tijd                               |
+| Notificaties | E-mail en Web Push                                                     |
+| Conditie     | Nieuw als standaard; refurbished/used als uitbreidbare opties          |
+| Dashboard    | Next.js, responsive PWA, Nederlands                                    |
+| Valuta       | EUR                                                                    |
+| Hosting      | Europese VPS met Docker Compose                                        |
 
 ### Kernfunctionaliteit
+
 - Product toevoegen op naam, merk, modelnummer en/of EAN/GTIN.
 - Automatisch relevante webshops en aanbiedingen ontdekken in vier landen.
 - Identieke producten herkennen en verkeerde varianten afwijzen.
@@ -35,23 +36,24 @@ zoek-API's, toegestane feeds, retailer-API's, JSON-LD en toegankelijke productpa
 
 Modulaire monoliet met afzonderlijke workers en een MCP-service.
 
-| Component | Technologie | Verantwoordelijkheid |
-|---|---|---|
-| Frontend | Next.js + React | Dashboard en PWA |
-| Backend API | Fastify + TypeScript | Authenticatie, API, validatie |
-| Database | PostgreSQL 17 | Gebruikers, producten, prijzen en historiek |
-| ORM | Prisma | Type-safe databasebeheer |
-| Queue | Redis + BullMQ | Geplande en asynchrone taken |
-| Browser | Playwright | Dynamische, toegankelijke webpagina's |
-| Validatie | Zod | Validatie van externe invoer |
-| MCP | MCP TypeScript SDK | Claude-integratie |
-| E-mail | SMTP | Prijsalerts en rapporten |
-| Push | Web Push / VAPID | Browsernotificaties |
-| Grafieken | Recharts | Prijsverloop |
-| Proxy | Caddy | HTTPS en reverse proxy |
-| Deployment | Docker Compose | Lokale en VPS-installatie |
+| Component   | Technologie          | Verantwoordelijkheid                        |
+| ----------- | -------------------- | ------------------------------------------- |
+| Frontend    | Next.js + React      | Dashboard en PWA                            |
+| Backend API | Fastify + TypeScript | Authenticatie, API, validatie               |
+| Database    | PostgreSQL 17        | Gebruikers, producten, prijzen en historiek |
+| ORM         | Prisma               | Type-safe databasebeheer                    |
+| Queue       | Redis + BullMQ       | Geplande en asynchrone taken                |
+| Browser     | Playwright           | Dynamische, toegankelijke webpagina's       |
+| Validatie   | Zod                  | Validatie van externe invoer                |
+| MCP         | MCP TypeScript SDK   | Claude-integratie                           |
+| E-mail      | SMTP                 | Prijsalerts en rapporten                    |
+| Push        | Web Push / VAPID     | Browsernotificaties                         |
+| Grafieken   | Recharts             | Prijsverloop                                |
+| Proxy       | Caddy                | HTTPS en reverse proxy                      |
+| Deployment  | Docker Compose       | Lokale en VPS-installatie                   |
 
 ## Logische componenten
+
 - **Web Dashboard** → Backend API.
 - **Discovery Worker** → zoekproviders, productfeeds, JSON-LD en Playwright-adapter.
 - **Price Engine** → normalisatie, prijsberekening, matching en drempelcontrole.
@@ -94,12 +96,12 @@ pricewatch-os/
 
 ## Landprofielen
 
-| Land | Code | Valuta | Zoektalen |
-|---|---|---|---|
-| België | BE | EUR | Nederlands en Frans |
-| Nederland | NL | EUR | Nederlands |
-| Duitsland | DE | EUR | Duits |
-| Frankrijk | FR | EUR | Frans |
+| Land      | Code | Valuta | Zoektalen           |
+| --------- | ---- | ------ | ------------------- |
+| België    | BE   | EUR    | Nederlands en Frans |
+| Nederland | NL   | EUR    | Nederlands          |
+| Duitsland | DE   | EUR    | Duits               |
+| Frankrijk | FR   | EUR    | Frans               |
 
 Elk landprofiel bevat vertaalde zoektermen, lokale domeinen, landinformatie, leverbaarheid
 naar België, verzendkosten en productidentificatie. Vergelijk op de totale prijs die de
@@ -107,14 +109,14 @@ gebruiker daadwerkelijk betaalt bij levering in België.
 
 ## Dagelijkse planning
 
-| Moment | Actie |
-|---|---|
-| 07:00 | Dagelijkse controle starten (Europe/Brussels) |
-| Daarna | Zoekopdrachten per product en land uitvoeren |
+| Moment     | Actie                                               |
+| ---------- | --------------------------------------------------- |
+| 07:00      | Dagelijkse controle starten (Europe/Brussels)       |
+| Daarna     | Zoekopdrachten per product en land uitvoeren        |
 | Vervolgens | Aanbiedingen identificeren en varianten controleren |
-| Vervolgens | Prijs, verzending en voorraad valideren |
-| Daarna | Prijswaarnemingen opslaan en alerts evalueren |
-| Tot slot | E-mail- en pushmeldingen versturen |
+| Vervolgens | Prijs, verzending en voorraad valideren             |
+| Daarna     | Prijswaarnemingen opslaan en alerts evalueren       |
+| Tot slot   | E-mail- en pushmeldingen versturen                  |
 
 De scheduler moet zomer- en wintertijd correct verwerken. Gebruik BullMQ Job Schedulers
 (`upsertJobScheduler`) met `tz: "Europe/Brussels"`, niet de oude repeatable-job-API.
@@ -126,6 +128,7 @@ Providers implementeren één gemeenschappelijke interface, zodat een zoekprovid
 vervangen kan worden zonder backend of MCP te herschrijven.
 
 **Providerprioriteiten**
+
 1. Search API: nieuwe aanbiedingen en webshops ontdekken.
 2. Officiële productfeeds en retailer-API's: gestructureerde product- en prijsdata.
 3. Schema.org / JSON-LD: productgegevens uit toegankelijke productpagina's.
@@ -179,19 +182,20 @@ export interface DiscoveryProvider {
 
 ### Matching en betrouwbaarheid
 
-| Identificatie | Indicatieve score | Behandeling |
-|---|---|---|
-| Exacte EAN/GTIN | 100 | Sterke match |
-| Exact modelnummer | 95 | Sterke match |
-| Merk + model + kenmerken | 85 | Mogelijk alert na validatie |
-| Productnaam + kenmerken | 70 | Extra controle vereist |
-| Alleen naamovereenkomst | 40 | Niet gebruiken voor alerts |
+| Identificatie            | Indicatieve score | Behandeling                 |
+| ------------------------ | ----------------- | --------------------------- |
+| Exacte EAN/GTIN          | 100               | Sterke match                |
+| Exact modelnummer        | 95                | Sterke match                |
+| Merk + model + kenmerken | 85                | Mogelijk alert na validatie |
+| Productnaam + kenmerken  | 70                | Extra controle vereist      |
+| Alleen naamovereenkomst  | 40                | Niet gebruiken voor alerts  |
 
 Een score alleen volstaat niet. Tegenstrijdige EAN's, opslagcapaciteiten, maten of andere
 belangrijke productvarianten leiden altijd tot afwijzing. Alerts vereisen een geverifieerde
 aanbieding en een match die aan de ingestelde minimumcriteria voldoet.
 
 ### Prijsregels
+
 - Gebruik Decimal in backend en database; geen floating point voor financiële opslag.
 - Totale prijs = productprijs + verzendkosten + verplichte bijkomende kosten.
 - Onbekende verzendkosten zijn UNKNOWN en worden nooit stilzwijgend nul.
@@ -201,15 +205,15 @@ aanbieding en een match die aan de ingestelde minimumcriteria voldoet.
 
 ## Containers
 
-| Container | Functie | Publiek bereikbaar |
-|---|---|---|
-| web | Dashboard | Via Caddy |
-| api | Backend | Intern |
-| worker | Prijscontroles | Intern |
-| notification-worker | E-mail en push | Intern |
-| mcp | Claude-integratie | Beveiligde Caddy-route |
-| postgres | Database | Nee |
-| redis | Queue | Nee |
-| caddy | HTTPS/reverse proxy | 80 en 443 |
+| Container           | Functie             | Publiek bereikbaar     |
+| ------------------- | ------------------- | ---------------------- |
+| web                 | Dashboard           | Via Caddy              |
+| api                 | Backend             | Intern                 |
+| worker              | Prijscontroles      | Intern                 |
+| notification-worker | E-mail en push      | Intern                 |
+| mcp                 | Claude-integratie   | Beveiligde Caddy-route |
+| postgres            | Database            | Nee                    |
+| redis               | Queue               | Nee                    |
+| caddy               | HTTPS/reverse proxy | 80 en 443              |
 
-Poorten: web 3000, api 3001, mcp 3005.
+Poorten: web 3000, api 3001, worker 3002 (health), notification-worker 3003 (health), mcp 3005.

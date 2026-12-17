@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/src/generated
+**/*.tsbuildinfo
+.git
+.github
+.env
+.env.*
+!.env.example
+.mcp.json
+docs
+tests/e2e
+infrastructure/backups
+*.log

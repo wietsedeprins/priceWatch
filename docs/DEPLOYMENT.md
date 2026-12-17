@@ -1,48 +1,52 @@
 # Deployment
 
-> Afgeleid uit spec §6, §9 en §10. Docker-bestanden en Caddyfile worden in Sprint 0 / 6
-> effectief aangemaakt en getest; onderstaande is de referentieconfiguratie.
+> Afgeleid uit spec §6, §9 en §10. Sinds Sprint 0 zijn de echte bestanden de bron van waarheid:
+> `docker-compose.yml`, `docker-compose.dev.yml`, de `Dockerfile` per app,
+> `infrastructure/docker/migrate.Dockerfile` en `infrastructure/caddy/Caddyfile`.
 
 ## Lokaal (Mac, Apple Silicon)
 
-Vereist: Docker Desktop, Git, Node.js LTS, pnpm, Claude Code.
+Vereist: Docker Desktop, Git, Node.js 22 LTS, pnpm 10 (`corepack enable` of `npm i -g pnpm@10.28.0`),
+Claude Code.
 
 ```bash
 node --version && pnpm --version && docker compose version && claude --version
 ```
 
 ```bash
-pnpm install
-cp .env.example .env
-docker compose -f docker-compose.dev.yml up -d --build
-pnpm --filter database exec prisma generate
-pnpm --filter database exec prisma migrate dev
-pnpm dev
+pnpm install                 # installeert alles en genereert de Prisma-client
+cp .env.example .env         # standaardwaarden werken lokaal meteen
+pnpm docker:dev:up           # PostgreSQL + Redis in Docker (alleen op 127.0.0.1)
+pnpm db:migrate              # migraties toepassen (prisma migrate dev)
+pnpm dev                     # alle apps met hot reload
 ```
 
-| Onderdeel | Lokale URL |
-|---|---|
-| Dashboard | http://localhost:3000 |
-| API | http://localhost:3001 |
-| API Health | http://localhost:3001/api/health |
-| MCP | http://localhost:3005/mcp |
-| PostgreSQL / Redis | Intern Docker-netwerk |
+| Onderdeel                  | Lokale URL                         |
+| -------------------------- | ---------------------------------- |
+| Dashboard                  | http://localhost:3000              |
+| API                        | http://localhost:3001              |
+| API Health                 | http://localhost:3001/api/health   |
+| Worker health              | http://localhost:3002/health       |
+| Notification-worker health | http://localhost:3003/health       |
+| MCP                        | STDIO (HTTP-transport in Sprint 5) |
+| PostgreSQL / Redis         | 127.0.0.1:5432 / 127.0.0.1:6379    |
 
-MCP controleren: `claude mcp list`, dan in Claude Code `/mcp` en bv.
-"Toon mijn PriceWatch systeemstatus." / "Voeg een testproduct toe met doelprijs 100 euro."
+MCP lokaal: kopieer `.mcp.json.example` naar `.mcp.json`, voer `pnpm build` uit en controleer
+met `claude mcp list` en `/mcp`. In Sprint 0 bestaat alleen `get_system_status`
+("Toon mijn PriceWatch systeemstatus.").
 
-Push activeren: dashboard via HTTPS (localhost is uitzondering) → Instellingen → Notificaties
-→ Push activeren → testmelding. Op iPhone/iPad moet de PWA op het beginscherm staan.
+Push activeren (vanaf Sprint 4): dashboard via HTTPS (localhost is uitzondering) → Instellingen
+→ Notificaties → Push activeren → testmelding. Op iPhone/iPad moet de PWA op het beginscherm staan.
 
 ## Productie (Europese VPS)
 
-| Onderdeel | Specificatie |
-|---|---|
-| CPU / RAM / opslag | 4 vCPU / 8 GB / 160 GB NVMe |
-| OS | Ubuntu Server 24.04 LTS |
-| Containers | Docker Engine + Compose-plugin |
-| SSL | Caddy |
-| Back-up | Versleutelde externe opslag |
+| Onderdeel          | Specificatie                   |
+| ------------------ | ------------------------------ |
+| CPU / RAM / opslag | 4 vCPU / 8 GB / 160 GB NVMe    |
+| OS                 | Ubuntu Server 24.04 LTS        |
+| Containers         | Docker Engine + Compose-plugin |
+| SSL                | Caddy (automatisch HTTPS)      |
+| Back-up            | Versleutelde externe opslag    |
 
 ```bash
 sudo apt update && sudo apt upgrade -y
@@ -54,138 +58,42 @@ Docker Engine installeren volgens https://docs.docker.com/engine/install/ubuntu/
 
 ```bash
 git clone YOUR_PRIVATE_REPOSITORY_URL pricewatch-os && cd pricewatch-os
-cp .env.example .env && nano .env
-docker compose up -d --build
+cp .env.example .env && nano .env      # minstens DB_PASSWORD (sterk!), APP_DOMAIN, APP_URL,
+                                       # NODE_ENV=production, LOG_PRETTY=false
+docker compose --profile migrate build
+docker compose up -d postgres redis
+docker compose --profile migrate run --rm migrate   # migraties: aparte deploystap
+docker compose up -d
 docker compose ps
 docker compose logs -f api
 ```
 
-Database-migraties als **afzonderlijke deploystap**; API-containers voeren niet automatisch
-migraties uit bij het opstarten.
+`DATABASE_URL` en `REDIS_URL` worden in `docker-compose.yml` afgeleid van `DB_PASSWORD` en de
+interne servicenamen; de waarden uit `.env` worden daar overschreven.
 
-## Docker Compose (referentie, productie)
+### Containers
 
-```yaml
-name: pricewatch
+| Container           | Poort (intern) | Publiek                 | Health             |
+| ------------------- | -------------- | ----------------------- | ------------------ |
+| caddy               | 80, 443        | Ja                      | —                  |
+| web                 | 3000           | Via Caddy               | `/api/health`      |
+| api                 | 3001           | Nee                     | `/api/health/live` |
+| worker              | 3002           | Nee                     | `/health/live`     |
+| notification-worker | 3003           | Nee                     | `/health/live`     |
+| mcp                 | 3005           | Via Caddy `/mcp`        | `/health/live`     |
+| postgres            | 5432           | Nee                     | `pg_isready`       |
+| redis               | 6379           | Nee                     | `redis-cli ping`   |
+| migrate             | —              | Nee (profiel `migrate`) | eenmalige job      |
 
-services:
-  postgres:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: pricewatch
-      POSTGRES_USER: pricewatch
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes: [postgres_data:/var/lib/postgresql/data]
-    networks: [backend]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pricewatch -d pricewatch"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+Hardening (al in Sprint 0): multi-stage builds, `pnpm deploy --prod` (alleen
+runtime-dependencies), non-root gebruiker `node`, read-only root-bestandssysteem, `init: true`
+(correcte signalen, nette shutdown), `no-new-privileges`, resource limits, logrotatie
+(json-file 10 MB × 5). Caddy zet HSTS, `nosniff`, `Referrer-Policy` en verwijdert de `Server`-header.
 
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: redis-server --appendonly yes
-    volumes: [redis_data:/data]
-    networks: [backend]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  api:
-    build: { context: ., dockerfile: apps/api/Dockerfile }
-    restart: unless-stopped
-    env_file: .env
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    networks: [backend]
-
-  web:
-    build: { context: ., dockerfile: apps/web/Dockerfile }
-    restart: unless-stopped
-    env_file: .env
-    depends_on: [api]
-    networks: [backend]
-
-  worker:
-    build: { context: ., dockerfile: apps/worker/Dockerfile }
-    restart: unless-stopped
-    env_file: .env
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    networks: [backend]
-
-  notification-worker:
-    build: { context: ., dockerfile: apps/notification-worker/Dockerfile }
-    restart: unless-stopped
-    env_file: .env
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    networks: [backend]
-
-  mcp:
-    build: { context: ., dockerfile: mcp/pricewatch-mcp/Dockerfile }
-    restart: unless-stopped
-    env_file: .env
-    depends_on: [api]
-    networks: [backend]
-
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on: [web, mcp]
-    networks: [backend]
-
-volumes:
-  postgres_data:
-  redis_data:
-  caddy_data:
-  caddy_config:
-
-networks:
-  backend:
-    driver: bridge
-```
-
-Nog te bouwen in de sprints: applicatie-Dockerfiles, interne health endpoints, resource
-limits, non-root gebruikers, migratiejob en back-upjobs.
-
-## Caddyfile (referentie)
-
-```
-pricewatch.example.be {
-    encode zstd gzip
-
-    @mcp path /mcp /mcp/*
-    handle @mcp {
-        reverse_proxy mcp:3005
-    }
-
-    handle {
-        reverse_proxy web:3000
-    }
-
-    header {
-        X-Content-Type-Options nosniff
-        Referrer-Policy strict-origin-when-cross-origin
-        -Server
-    }
-}
-```
+Nog te doen (Sprint 6): back-upjobs en restore, monitoring, retentie en volledige audit.
 
 ## Back-upstrategie
+
 - Dagelijkse PostgreSQL-back-up; 14 dagelijkse en 8 wekelijkse bewaren.
 - Versleutelde externe opslag.
 - Maandelijks herstel testen.
@@ -193,13 +101,13 @@ pricewatch.example.be {
 
 ## Budget (indicatief per maand)
 
-| Kost | Indicatie |
-|---|---|
-| Europese VPS | €20–35 |
-| Externe back-ups | €3–5 |
-| Zoek-API | €5–30 |
-| E-mail | €0–5 |
-| Web Push | Gratis |
-| Domein | €1–2 |
-| Claude API | Optioneel |
-| **Totaal** | **circa €29–77** |
+| Kost             | Indicatie        |
+| ---------------- | ---------------- |
+| Europese VPS     | €20–35           |
+| Externe back-ups | €3–5             |
+| Zoek-API         | €5–30            |
+| E-mail           | €0–5             |
+| Web Push         | Gratis           |
+| Domein           | €1–2             |
+| Claude API       | Optioneel        |
+| **Totaal**       | **circa €29–77** |
