@@ -21,6 +21,13 @@ pnpm db:migrate              # migraties toepassen (prisma migrate dev)
 pnpm dev                     # alle apps met hot reload
 ```
 
+Eerste gebruiker en een API-sleutel voor de MCP-server (zie [API.md](API.md#beheer-cli)):
+
+```bash
+echo 'een-sterk-wachtwoord' | pnpm --filter @pricewatch/api cli user:create --email jij@example.be --admin
+pnpm --filter @pricewatch/api cli apikey:create --email jij@example.be --name mcp
+```
+
 | Onderdeel                  | Lokale URL                         |
 | -------------------------- | ---------------------------------- |
 | Dashboard                  | http://localhost:3000              |
@@ -64,6 +71,8 @@ docker compose --profile migrate build
 docker compose up -d postgres redis
 docker compose --profile migrate run --rm migrate   # migraties: aparte deploystap
 docker compose up -d
+docker compose run --rm -T api node dist/cli.js user:create --email jij@example.be --admin < wachtwoord.txt
+docker compose run --rm api node dist/cli.js apikey:create --email jij@example.be --name mcp
 docker compose ps
 docker compose logs -f api
 ```

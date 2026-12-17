@@ -6,6 +6,7 @@ export default defineConfig({
   ssr: { resolve: { conditions: ["development"] } },
   test: {
     include: ["tests/integration/**/*.test.ts"],
+    globalSetup: ["tests/integration/global-setup.ts"],
     environment: "node",
     testTimeout: 20000,
     fileParallelism: false,
