@@ -1,0 +1,47 @@
+# Testing
+
+> Afgeleid uit spec §8 en §11. Testframework en CI-workflow worden in Sprint 0 opgezet.
+
+## Strategie
+- **Unit**: per package (matching, prijsberekening, dedupeKey, landprofielen, Zod-schema's).
+  Nooit afhankelijk van betaalde API's → mock provider voor discovery.
+- **Integratie** (`tests/integration/`): API + PostgreSQL + Redis (Docker), migraties,
+  gebruikersisolatie, outbox, BullMQ-jobs, notificaties met mock SMTP / gemockte push.
+- **E2E** (`tests/e2e/`): Playwright tegen dashboard en MCP (STDIO + HTTP).
+- Tests draaien vóór elke commit; nooit beweren dat tests slagen zonder ze uit te voeren.
+
+## Verplichte scenario's per sprint
+- Sprint 1: CRUD, permissies, integriteit, productlimiet (25).
+- Sprint 2: alle landen, verkeerde varianten, fouten en time-outs, onbekende verzending.
+- Sprint 3: drempel wel/niet gekruist, onbekende verzending, prijsstijging, nieuw laagterecord,
+  worker-herstart, dubbele uitvoering, zomer-/wintertijd (DST).
+- Sprint 4: mock SMTP, gemockte push, retries zonder duplicaten, ongeldige subscriptions.
+- Sprint 5: elke MCP-tool, ongeautoriseerde requests, CRUD, grafieken, HTTP-transport.
+- Sprint 6: worker-herstart, queue-herstel, notificatieretries, outbox-herstel, provider-uitval,
+  database-uitval, ongeldige retailer-responses, productie-Docker-build, back-up + restore.
+
+## Acceptatietests
+
+| # | Test |
+|---|---|
+| 01 | Product toevoegen via dashboard |
+| 02 | Product toevoegen via MCP |
+| 03 | Limiet van 25 producten afdwingen |
+| 04 | EAN-product correct herkennen |
+| 05 | Zoeken in BE, NL, DE en FR |
+| 06 | Verkeerde productvarianten afwijzen |
+| 07 | Verzendkosten correct verwerken |
+| 08 | Dagelijkse controle om 07:00 uitvoeren |
+| 09 | Zomer- en wintertijd correct verwerken |
+| 10 | Prijshistoriek opslaan |
+| 11 | Prijs onder drempel herkennen |
+| 12 | E-mailnotificatie ontvangen |
+| 13 | Pushnotificatie ontvangen |
+| 14 | Dubbele notificaties voorkomen |
+| 15 | Prijscontrole herstellen na serverherstart |
+| 16 | Databaseback-up herstellen |
+| 17 | MCP-toegang beveiligen |
+| 18 | Gebruikersgegevens isoleren |
+
+**Release go/no-go:** alle kritieke tests moeten slagen. Geen productie-release als prijsdata,
+productmatching, tenant-isolatie, notificatie-idempotentie of back-upherstel niet aantoonbaar werken.

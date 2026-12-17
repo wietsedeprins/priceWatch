@@ -1,0 +1,130 @@
+# PriceWatch OS - Claude Code Instructions
+
+## Project
+Automated product price monitoring with future commercial SaaS capabilities.
+Goal: a self-contained platform that discovers products and offers daily, compares
+total prices and alerts as soon as a configured threshold is reached.
+
+Source of truth for the full specification:
+`docs/spec/PriceWatch_OS_Technisch_Ontwikkelpakket_v1.0.pdf` (Dutch, v1.0, 17 Dec 2026).
+Derived working docs live in `docs/` (see "Documentation map" below).
+
+## Architecture
+- TypeScript monorepo (pnpm workspaces), modular monolith + separate workers + MCP service
+- Next.js + React frontend (responsive PWA, Dutch UI)
+- Fastify backend API
+- PostgreSQL 17 + Prisma
+- Redis + BullMQ (Job Schedulers via `upsertJobScheduler`, never the legacy repeatable-job API)
+- Playwright (only for accessible pages that require JavaScript)
+- Zod for all external input validation
+- MCP TypeScript SDK (`pricewatch-mcp`, STDIO locally, Streamable HTTP remotely)
+- SMTP e-mail, Web Push (VAPID), Recharts, Caddy, Docker Compose
+
+Target layout:
+```
+apps/{web,api,worker,notification-worker}
+packages/{database,shared,discovery,price-engine,notifications,auth}
+mcp/pricewatch-mcp
+infrastructure/{docker,caddy,backups,scripts}
+docs/  tests/integration/  tests/e2e/
+```
+
+## Initial configuration
+- One initial user (data model is multi-user ready: everything personal is keyed on user_id)
+- Maximum 25 active tracked products (enforced server-side: API, MCP and DB/transaction logic)
+- Countries: BE, NL, DE, FR (search languages: BE nl+fr, NL nl, DE de, FR fr)
+- Currency: EUR
+- Timezone: Europe/Brussels
+- Daily checks: 07:00 (DST-safe)
+- Notifications: email and Web Push
+- Default condition: NEW (USED/REFURBISHED as opt-in extensions)
+
+## Development principles
+1. Inspect before modifying.
+2. Never destroy existing functionality.
+3. Use strict TypeScript and Zod.
+4. Use Decimal for financial values (never floating point for storage or comparison).
+5. Use database migrations.
+6. Keep API and MCP separated.
+7. Never expose database credentials.
+8. Never hardcode API keys.
+9. Add tests for every feature.
+10. Use structured logging.
+11. Use idempotent queue jobs.
+12. Use transactional outbox for notifications.
+13. Enforce user-level data isolation.
+14. Keep the system operational without Claude (ANTHROPIC_API_KEY is optional).
+
+## Discovery rules
+- Support BE, NL, DE and FR.
+- Use configurable search providers behind the common `DiscoveryProvider` interface.
+- Provider priority: Search API -> official feeds / retailer APIs -> JSON-LD -> Playwright.
+- Respect website terms and access policies (robots, rate limits per domain).
+- Never bypass CAPTCHA or authentication.
+- Never invent missing prices or shipping costs.
+- Reject uncertain product variants (conflicting EAN, capacity, size, ...).
+- Store source URLs and timestamps (and country, stock status, extraction method).
+- Tests use a mock provider; unit tests must never require paid APIs.
+
+## Pricing
+- Total price = product price + shipping + mandatory extra costs, for delivery in Belgium.
+- Unknown shipping is `UNKNOWN`, never silently 0.
+- Check VAT incl/excl, discount codes, free-shipping thresholds and deliverability to BE.
+
+## Alerts
+- Compare total purchase price.
+- Unknown shipping cannot trigger a confirmed threshold alert.
+- Only verified offers with a sufficient match score may alert (score alone is not enough).
+- Prevent duplicate notifications (deterministic `dedupeKey`: user, product, offer, rule type, price level).
+- Create alerts and outbox events in the same transaction.
+- Keep delivery logs.
+- Retry safely (idempotency keys per notification delivery).
+
+## MCP
+- Communicate through backend API.
+- No direct database access.
+- Validate all tool input.
+- Authenticate remote requests (HTTPS only, validate Origin/Host, scoped rotatable API keys or OAuth).
+- Log important mutations.
+- No arbitrary shell execution.
+
+## Git workflow
+- Work on feature branches (in this cloud environment: `claude/hopeful-cannon-j4ohvb`).
+- Never force push or reset user changes.
+- Run tests before committing.
+- Commit completed sprint milestones.
+- Never push without permission (except to the designated session branch above).
+- Never commit secrets (`.env`, keys, VAPID private key).
+
+## Commands
+_Not available yet - fill in during Sprint 0 (pnpm install, dev, test, lint, typecheck,
+prisma generate/migrate, docker compose)._
+
+## Sprint status
+| Sprint | Scope | Status |
+|---|---|---|
+| 0 - Foundation | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Not started |
+| 1 - Backend & Database | Data model, auth, product management, API, price rules | Not started |
+| 2 - Discovery Engine | Providers, BE/NL/DE/FR, matching, price processing | Not started |
+| 3 - Price Engine | Scheduler, price history, threshold checks, alerts | Not started |
+| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management | Not started |
+| 5 - Dashboard & MCP | Dashboard, charts, product management, 16 MCP tools | Not started |
+| 6 - Production | Security, backups, monitoring, VPS, E2E tests | Not started |
+
+Sprint prompts: `docs/SPRINTS.md`. Recommended: do Sprint 0 + 1 first; build and test the
+discovery engine (highest risk) in isolation before the rest depends on it.
+
+## Documentation map
+- `docs/ARCHITECTURE.md` - components, containers, country profiles, daily schedule
+- `docs/DATABASE.md` - entities, relations, reference Prisma schema, implementation rules
+- `docs/API.md` - backend endpoints (Sprint 1 scope)
+- `docs/MCP.md` - MCP tools, resources, prompts, transport and security
+- `docs/SECURITY.md` - security principles and pre-production checklist
+- `docs/DEPLOYMENT.md` - local (Mac) and VPS installation, Docker, Caddy, backups
+- `docs/TESTING.md` - testing strategy and the 18 acceptance tests
+- `docs/SPRINTS.md` - sprint planning and prompts
+
+## Completion report
+Report implemented functionality, changed files, migrations,
+tests and results, Docker status, known issues and next sprint.
+Do not claim tests passed without running them.
