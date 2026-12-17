@@ -1,0 +1,113 @@
+# Deployment
+
+> Afgeleid uit spec §6, §9 en §10. Sinds Sprint 0 zijn de echte bestanden de bron van waarheid:
+> `docker-compose.yml`, `docker-compose.dev.yml`, de `Dockerfile` per app,
+> `infrastructure/docker/migrate.Dockerfile` en `infrastructure/caddy/Caddyfile`.
+
+## Lokaal (Mac, Apple Silicon)
+
+Vereist: Docker Desktop, Git, Node.js 22 LTS, pnpm 10 (`corepack enable` of `npm i -g pnpm@10.28.0`),
+Claude Code.
+
+```bash
+node --version && pnpm --version && docker compose version && claude --version
+```
+
+```bash
+pnpm install                 # installeert alles en genereert de Prisma-client
+cp .env.example .env         # standaardwaarden werken lokaal meteen
+pnpm docker:dev:up           # PostgreSQL + Redis in Docker (alleen op 127.0.0.1)
+pnpm db:migrate              # migraties toepassen (prisma migrate dev)
+pnpm dev                     # alle apps met hot reload
+```
+
+| Onderdeel                  | Lokale URL                         |
+| -------------------------- | ---------------------------------- |
+| Dashboard                  | http://localhost:3000              |
+| API                        | http://localhost:3001              |
+| API Health                 | http://localhost:3001/api/health   |
+| Worker health              | http://localhost:3002/health       |
+| Notification-worker health | http://localhost:3003/health       |
+| MCP                        | STDIO (HTTP-transport in Sprint 5) |
+| PostgreSQL / Redis         | 127.0.0.1:5432 / 127.0.0.1:6379    |
+
+MCP lokaal: kopieer `.mcp.json.example` naar `.mcp.json`, voer `pnpm build` uit en controleer
+met `claude mcp list` en `/mcp`. In Sprint 0 bestaat alleen `get_system_status`
+("Toon mijn PriceWatch systeemstatus.").
+
+Push activeren (vanaf Sprint 4): dashboard via HTTPS (localhost is uitzondering) → Instellingen
+→ Notificaties → Push activeren → testmelding. Op iPhone/iPad moet de PWA op het beginscherm staan.
+
+## Productie (Europese VPS)
+
+| Onderdeel          | Specificatie                   |
+| ------------------ | ------------------------------ |
+| CPU / RAM / opslag | 4 vCPU / 8 GB / 160 GB NVMe    |
+| OS                 | Ubuntu Server 24.04 LTS        |
+| Containers         | Docker Engine + Compose-plugin |
+| SSL                | Caddy (automatisch HTTPS)      |
+| Back-up            | Versleutelde externe opslag    |
+
+```bash
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y ca-certificates curl git ufw fail2ban
+sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw enable
+```
+
+Docker Engine installeren volgens https://docs.docker.com/engine/install/ubuntu/
+
+```bash
+git clone YOUR_PRIVATE_REPOSITORY_URL pricewatch-os && cd pricewatch-os
+cp .env.example .env && nano .env      # minstens DB_PASSWORD (sterk!), APP_DOMAIN, APP_URL,
+                                       # NODE_ENV=production, LOG_PRETTY=false
+docker compose --profile migrate build
+docker compose up -d postgres redis
+docker compose --profile migrate run --rm migrate   # migraties: aparte deploystap
+docker compose up -d
+docker compose ps
+docker compose logs -f api
+```
+
+`DATABASE_URL` en `REDIS_URL` worden in `docker-compose.yml` afgeleid van `DB_PASSWORD` en de
+interne servicenamen; de waarden uit `.env` worden daar overschreven.
+
+### Containers
+
+| Container           | Poort (intern) | Publiek                 | Health             |
+| ------------------- | -------------- | ----------------------- | ------------------ |
+| caddy               | 80, 443        | Ja                      | —                  |
+| web                 | 3000           | Via Caddy               | `/api/health`      |
+| api                 | 3001           | Nee                     | `/api/health/live` |
+| worker              | 3002           | Nee                     | `/health/live`     |
+| notification-worker | 3003           | Nee                     | `/health/live`     |
+| mcp                 | 3005           | Via Caddy `/mcp`        | `/health/live`     |
+| postgres            | 5432           | Nee                     | `pg_isready`       |
+| redis               | 6379           | Nee                     | `redis-cli ping`   |
+| migrate             | —              | Nee (profiel `migrate`) | eenmalige job      |
+
+Hardening (al in Sprint 0): multi-stage builds, `pnpm deploy --prod` (alleen
+runtime-dependencies), non-root gebruiker `node`, read-only root-bestandssysteem, `init: true`
+(correcte signalen, nette shutdown), `no-new-privileges`, resource limits, logrotatie
+(json-file 10 MB × 5). Caddy zet HSTS, `nosniff`, `Referrer-Policy` en verwijdert de `Server`-header.
+
+Nog te doen (Sprint 6): back-upjobs en restore, monitoring, retentie en volledige audit.
+
+## Back-upstrategie
+
+- Dagelijkse PostgreSQL-back-up; 14 dagelijkse en 8 wekelijkse bewaren.
+- Versleutelde externe opslag.
+- Maandelijks herstel testen.
+- Redis AOF-persistentie; PostgreSQL blijft de bron van waarheid.
+
+## Budget (indicatief per maand)
+
+| Kost             | Indicatie        |
+| ---------------- | ---------------- |
+| Europese VPS     | €20–35           |
+| Externe back-ups | €3–5             |
+| Zoek-API         | €5–30            |
+| E-mail           | €0–5             |
+| Web Push         | Gratis           |
+| Domein           | €1–2             |
+| Claude API       | Optioneel        |
+| **Totaal**       | **circa €29–77** |

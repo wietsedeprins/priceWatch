@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - packages/*
+  - mcp/*
+  - tests/integration
+
+# pnpm 10 blocks dependency install scripts by default; allow only what we need.
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - prisma
+  - esbuild
+  - sharp
+  - msgpackr-extract
+  - unrs-resolver

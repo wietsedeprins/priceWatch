@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "pricewatch": {
+      "command": "node",
+      "args": ["./mcp/pricewatch-mcp/dist/index.js"],
+      "env": {
+        "PRICEWATCH_API_URL": "http://localhost:3001",
+        "PRICEWATCH_API_KEY": "YOUR_LOCAL_API_KEY"
+      }
+    }
+  }
+}

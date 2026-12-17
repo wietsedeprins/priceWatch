@@ -1,0 +1,21 @@
+// PriceWatch OS - Prisma schema.
+// Sprint 0: foundation only. The full data model (docs/DATABASE.md) is added in Sprint 1.
+// Prisma is pinned to 7.10.1 (prisma, @prisma/client, @prisma/adapter-pg); upgrade deliberately.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}
