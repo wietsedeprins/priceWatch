@@ -1,64 +1,56 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { callApi, sessionToken } from "@/lib/session";
+import { ActionButton } from "@/components/Actions";
+import { AppShell, Badge } from "@/components/AppShell";
+import { ALERT_STATUS, dateTime, euro, isWebUrl, RULE_LABELS } from "@/lib/format";
+import { apiGet } from "@/lib/session";
+import type { AlertRow, Paginated } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Alerts - PriceWatch" };
 
-interface AlertRow {
-  id: string;
-  productName: string;
-  ruleType: string;
-  status: string;
-  observedPrice: string;
-  thresholdPrice: string | null;
-  offer: { url: string; retailer: string; country: string } | null;
-  createdAt: string;
-}
-
-const RULE: Record<string, string> = {
-  BELOW_THRESHOLD: "Onder drempel",
-  EQUALS_THRESHOLD: "Drempel bereikt",
-  PERCENTAGE_DROP: "Prijsdaling",
-  NEW_LOWEST_PRICE: "Nieuwe laagste prijs",
-  NEW_OFFER: "Nieuw aanbod",
-};
-const euro = (v: string) => `€ ${v.replace(".", ",")}`;
-
 export default async function AlertsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ alert?: string }>;
+  searchParams: Promise<{ alert?: string; toon?: string }>;
 }) {
-  const token = await sessionToken();
-  if (!token) redirect("/login?next=/alerts");
-  const { alert: highlighted } = await searchParams;
-  const res = await callApi<{ data: AlertRow[] }>("/api/alerts?pageSize=50", { token });
-  if (res.status === 401) redirect("/login?next=/alerts");
-  const alerts = res.body?.data ?? [];
+  const { alert: highlighted, toon } = await searchParams;
+  const all = toon === "alle";
+  const res = await apiGet<Paginated<AlertRow>>(
+    `/api/alerts?pageSize=50${all ? "" : "&active=true"}`,
+    "/alerts",
+  );
+  const alerts = res?.data ?? [];
 
   return (
-    <main className="container">
-      <header>
-        <h1>Alerts</h1>
-        <p className="muted">
-          <Link href="/">Overzicht</Link> · <Link href="/meldingen">Meldingen</Link>
-        </p>
-      </header>
+    <AppShell title="Alerts">
+      <nav className="chips" aria-label="Filter">
+        <Link href="/alerts" aria-current={!all ? "page" : undefined}>
+          Actief
+        </Link>
+        <Link href="/alerts?toon=alle" aria-current={all ? "page" : undefined}>
+          Alle
+        </Link>
+      </nav>
       {alerts.length === 0 && (
         <section className="card">
-          <p className="muted">Nog geen alerts.</p>
+          <p className="muted">{all ? "Nog geen alerts." : "Geen actieve alerts."}</p>
         </section>
       )}
       {alerts.map((a) => (
         <section key={a.id} className={a.id === highlighted ? "card card-highlight" : "card"}>
-          <h2>
-            {RULE[a.ruleType] ?? a.ruleType}: {a.productName}
-          </h2>
+          <div className="card-head">
+            <h2>
+              {RULE_LABELS[a.ruleType] ?? a.ruleType}:{" "}
+              <Link href={`/producten/${a.productId}`}>{a.productName}</Link>
+            </h2>
+            <Badge tone={a.resolvedAt ? "neutral" : a.status === "FAILED" ? "down" : "up"}>
+              {ALERT_STATUS[a.status] ?? a.status}
+            </Badge>
+          </div>
           <p>
             Totaalprijs <strong>{euro(a.observedPrice)}</strong>
-            {a.thresholdPrice && <> (drempel {euro(a.thresholdPrice)})</>}
-            {a.offer && /^https?:\/\//i.test(a.offer.url) && (
+            {a.thresholdPrice && <> (doelprijs {euro(a.thresholdPrice)})</>}
+            {a.offer && isWebUrl(a.offer.url) && (
               <>
                 {" "}
                 bij{" "}
@@ -68,11 +60,18 @@ export default async function AlertsPage({
               </>
             )}
           </p>
-          <p className="muted">
-            {new Date(a.createdAt).toLocaleString("nl-BE", { timeZone: "Europe/Brussels" })}
-          </p>
+          <div className="card-head">
+            <span className="muted">{dateTime(a.createdAt)}</span>
+            {!a.resolvedAt && (
+              <ActionButton
+                path={`alerts/${a.id}/resolve`}
+                label="Afhandelen"
+                variant="secondary"
+              />
+            )}
+          </div>
         </section>
       ))}
-    </main>
+    </AppShell>
   );
 }

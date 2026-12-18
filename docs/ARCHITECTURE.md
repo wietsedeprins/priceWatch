@@ -164,6 +164,29 @@ Voorzie ook een handmatige "Controleer nu"-actie.
 - **Logs**: gestructureerde logs per stap (gestart, discovery, geëvalueerd, alerts, dedupe) en
   het controlelogboek `price_checks` (via `GET /api/products/:id/checks`).
 
+## Dashboard (Sprint 5)
+
+Responsieve Nederlandstalige Next.js-app (`apps/web`): server components roepen de API aan met
+het sessietoken uit de httpOnly-cookie; mutaties gaan via de BFF-proxy `/api/pw/*` (allowlist).
+
+| Pagina                     | Inhoud                                                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `/`                        | Kerncijfers (x/25 producten, onder doelprijs, besparing, alerts), producttabel, recente alerts, "Alles nu controleren" |
+| `/producten`               | Lijst met zoeken, land- en statusfilter, limietindicator                                                               |
+| `/producten/nieuw`         | Product toevoegen (EAN/MPN, landen, conditie, frequentie, doelprijs)                                                   |
+| `/producten/[id]`          | Statistiek, Recharts-grafiek (periode, land), aanbiedingen per land, prijsregels, "Controleer nu", deactiveren         |
+| `/producten/[id]/bewerken` | Product wijzigen                                                                                                       |
+| `/alerts`                  | Actieve/alle alerts, afhandelen                                                                                        |
+| `/meldingen`               | Push op dit toestel, testmelding, e-mailkanalen, dagrapport, leveringslog                                              |
+| `/zoekbronnen`             | Bronnen met statistiek (beheerder: aan/uit), recente zoekopdrachten                                                    |
+| `/instellingen`            | Naam, tijdzone, tijdstip dagelijkse controle, dagrapport                                                               |
+| `/systeem`                 | Diensten, wachtrij, planning, controles en meldingen (24 u)                                                            |
+
+## MCP-server (Sprint 5)
+
+Zie `docs/MCP.md`: 16 tools, 4 resources, 3 prompts; STDIO lokaal en Streamable HTTP achter
+Caddy; uitsluitend via de backend API met de API-sleutel van de aanroeper.
+
 ## Meldingen (Sprint 4)
 
 - **`packages/notifications`** (zonder database): Nederlandstalige HTML- en tekstsjablonen

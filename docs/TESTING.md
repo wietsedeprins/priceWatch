@@ -39,6 +39,15 @@
   dagrapport, systeemfout, API: kanalen, toestellen, SSRF, eigenaarschap, CSRF, testmelding,
   logboek, end-to-end via BullMQ).
 - Sprint 5: elke MCP-tool, ongeautoriseerde requests, CRUD, grafieken, HTTP-transport.
+  Geïmplementeerd in `mcp/pricewatch-mcp/src/server.test.ts` (alle 16 tools: pad, methode, body,
+  validatie vóór de API, foutvertaling 401/403/404, mutatielog, resources, prompts, geen
+  shell-tool), `mcp/pricewatch-mcp/src/http.test.ts` (Streamable HTTP met de SDK-client:
+  authenticatie, sessietoken/ingetrokken sleutel → 401, Host/Origin → 403, HTTPS, rate limit
+  → 429, JSON/body-limiet, gebruikersisolatie), `apps/web/src/lib/dashboard.test.ts`
+  (grafiekdata, euro-opmaak, BFF-allowlist) en `tests/integration/dashboard-mcp.test.ts`
+  (echte API en PostgreSQL: grafiekreeks per Brusselse dag en land, besparingsrapport,
+  zoekbronnen/zoekstatus, systeemstatus, alerts afhandelen, isolatie; MCP-CRUD tegen de echte
+  API, read-only sleutel, productlimiet, meldingen; HTTP-transport met echte API-sleutels).
 - Sprint 6: worker-herstart, queue-herstel, notificatieretries, outbox-herstel, provider-uitval,
   database-uitval, ongeldige retailer-responses, productie-Docker-build, back-up + restore.
 

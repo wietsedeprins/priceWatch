@@ -147,7 +147,27 @@ export const offersQuery = paginationQuerySchema.extend({
 export const alertsQuery = paginationQuerySchema.extend({
   status: z.enum(["PENDING", "SENT", "PARTIAL", "FAILED", "RESOLVED"]).optional(),
   productId: z.uuid().optional(),
+  /** true = not resolved yet (active alerts). */
+  active: queryBoolean.optional(),
 });
+
+// ---------------------------------------------------------------- insights (Sprint 5)
+
+export const priceSeriesQuery = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(90),
+  country: countrySchema.optional(),
+});
+export const savingsQuery = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+});
+export const searchSourcesQuery = z.object({
+  days: z.coerce.number().int().min(1).max(90).default(7),
+});
+export const searchStatusQuery = z.object({
+  productId: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export const updateSearchSourceBody = z.object({ enabled: z.boolean() }).strict();
 
 // ---------------------------------------------------------------- settings
 
