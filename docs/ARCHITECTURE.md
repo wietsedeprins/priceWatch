@@ -180,6 +180,46 @@ export interface DiscoveryProvider {
 }
 ```
 
+### Implementatie (Sprint 2)
+
+```
+packages/discovery/src/
+├── provider.interface.ts      # ProductTarget, SearchQuery, DiscoveredOffer, DiscoveryProvider
+├── discovery.service.ts       # providers per land/taal, evaluatie, deduplicatie, rapport
+├── factory.ts                 # discoveryEnvSchema + createDiscovery() (configuratie via env)
+├── query/                     # landprofielen, vertalingen (nl/fr/de), query-builder
+├── providers/                 # search-api (Brave), feed, jsonld, playwright, mock
+├── extract/                   # JSON-LD/Open Graph, Google-Merchant-feeds (XML/TSV), pagina-extractor
+├── matching/                  # ean-matcher, model-matcher, variant-detector, confidence
+├── pricing/                   # price-extractor, shipping-calculator, total-price
+├── safety/                    # domain-policy (SSRF/CAPTCHA), robots-policy, rate-limiter
+├── http/fetcher.ts            # PoliteFetcher: enige weg naar externe pagina's
+└── retailer/                  # retaileridentiteit per geregistreerd domein
+```
+
+**Pijplijn per gevolgd product:** de worker laadt doel (naam, merk, model, EAN, MPN, staat),
+landen en gekende aanbiedings-URL's → per land en zoektaal (BE: nl + fr) draaien de providers op
+prioriteit, elk met een tijdsbudget → elk resultaat wordt geëvalueerd → deduplicatie (canonieke
+URL, retailer + GTIN/SKU) → opslag in één transactie per run (`apps/worker/src/discovery`).
+
+| Provider              | Bron                                     | Wanneer                                              |
+| --------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| `search-api:brave`    | Brave Search API → productpagina's       | `SEARCH_PROVIDER=brave` (+ `SEARCH_API_KEY`)         |
+| `feed:<naam>`         | Officiële productfeeds (Google Merchant) | Ingeschakelde `search_sources` van type PRODUCT_FEED |
+| `jsonld`              | Gekende aanbiedingspagina's (JSON-LD)    | Altijd, voor eerder gevonden URL's                   |
+| Playwright (renderer) | Pagina's die JavaScript vereisen         | `DISCOVERY_PLAYWRIGHT_ENABLED=true`, optioneel       |
+| `mock`                | Deterministische testdata                | Tests en lokaal (`SEARCH_PROVIDER=mock`)             |
+
+Zoekresultaten leveren enkel URL's: prijzen komen altijd uit de productpagina of feed zelf,
+nooit uit zoeksnippets. **Evaluatie** (afwijzing met Nederlandse reden, bewaard in
+`search_results`): geen/ongeldige prijs, valuta ≠ EUR of onbekend, prijs excl. btw, levert
+expliciet niet in België, tegenstrijdige EAN of modelnummer, andere variant (capaciteit,
+schermmaat, inhoud, gewicht, kleur, Pro/Max/…-uitvoering, verpakkingsaantal), accessoire,
+andere staat, of score < 70. **Verzending naar België**: expliciet door de bron → gratis-
+verzenddrempel → geconfigureerd retailerprofiel → anders `UNKNOWN`. Kortingscodes worden nooit
+toegepast. **Geverifieerd** = geaccepteerd en score ≥ `DISCOVERY_MIN_VERIFIED_SCORE` (85);
+alerts vereisen daarnaast gekende verzendkosten (Sprint 3).
+
 ### Matching en betrouwbaarheid
 
 | Identificatie            | Indicatieve score | Behandeling                 |

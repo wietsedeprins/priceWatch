@@ -30,6 +30,23 @@
 - Auditlog in dezelfde transactie als elke mutatie (inclusief login, mislukte login, sleutelbeheer).
 - Logs bevatten geen tokens of wachtwoorden (pino-redactie; request-headers worden niet gelogd).
 
+## Discovery (Sprint 2)
+
+- Alle externe pagina's lopen via `PoliteFetcher`: per verzoek én per redirect domeinbeleid,
+  DNS-controle tegen private/loopback/link-local adressen (SSRF), `robots.txt` (RFC 9309;
+  onbereikbaar = alles verboden, 404 = toegestaan, `Crawl-delay` gerespecteerd) en een
+  rate limit per domein (standaard 1 verzoek / 5 s, gedeeld via Redis over alle workers).
+- Geen IP-hosts, interne hostnamen, credentials in URL's of niet-standaardpoorten.
+- CAPTCHA-, bot-challenge- en loginpagina's en HTTP 401/403 stoppen het verzoek; er wordt nooit
+  geprobeerd ze te omzeilen. Geen cookies, geen logins.
+- Responses zijn begrensd in tijd en grootte; JSON-LD/feeds worden enkel geparsed, nooit uitgevoerd.
+- Playwright (optioneel) laadt alleen documenten/scripts/XHR van dezelfde site; afbeeldingen,
+  fonts, media en third-party requests worden geblokkeerd; redirects naar een andere site worden geweigerd.
+- Identificeerbare User-Agent (`DISCOVERY_USER_AGENT`) met contact-URL; `DISCOVERY_BLOCKED_DOMAINS`
+  om een site onmiddellijk uit te sluiten.
+- `SEARCH_API_KEY` komt uit de omgeving, wordt enkel naar de zoek-API gestuurd en nooit gelogd.
+  De mockprovider wordt in productie geweigerd.
+
 ## Netwerk
 
 - Alleen poorten 80 en 443 publiek openen; SSH beperken tot vertrouwde toegang (ufw, fail2ban).
@@ -52,7 +69,7 @@
 
 ## Checklist vóór productie
 
-- [ ] Zoekprovider configureerbaar (zonder API-toegang enkel mockdata lokaal).
+- [x] Zoekprovider configureerbaar (zonder API-toegang enkel mockdata lokaal).
 - [x] Eén consistente, gepinde Prisma-versie.
 - [ ] Outbox-events en alertcreatie transactioneel.
 - [ ] Notificatieleveringen met unieke idempotentiesleutels.

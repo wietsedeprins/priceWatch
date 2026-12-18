@@ -96,12 +96,32 @@ Catalogusvelden zijn alleen wijzigbaar zolang één gebruiker het product volgt.
 `@@unique([type, value])` op identifiers is globaal: herzien vóór commerciële multi-tenant inzet
 (bv. per tenant scheiden of catalogusbeheer centraliseren).
 
+### Discovery (Sprint 2)
+
+| Wijziging                                                                                        | Waarom                                                                           |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `product_offers.title`, `gtin`, `extractionMethod`                                               | Wat de bron zei en hoe het gelezen is (JSON-LD, feed, browser)                   |
+| `extraCosts` op `product_offers` en `price_observations` (standaard 0)                           | Totaalprijs = product + verzending + verplichte bijkomende kosten                |
+| CHECK `*_total_consistent`: `totalPrice = productPrice + COALESCE(shippingCost, 0) + extraCosts` | Een totaal kan nooit "stil" verzendkosten bevatten of missen                     |
+| `search_runs.runKey` (uniek)                                                                     | Idempotentie: `<job>:<land>:<provider>`; een herhaalde job slaat niets dubbel op |
+| `price_observations.searchRunId` + uniek `(offerId, searchRunId)`                                | Eén waarneming per aanbieding per zoekrun; herkomst naar de run                  |
+
+Semantiek: `shippingCost = NULL` betekent **onbekende** verzendkosten naar België; `totalPrice`
+bevat dan enkel het gekende deel en de aanbieding mag geen bevestigde drempel-alert geven.
+`verifiedAt` is gezet wanneer de laatste controle de identiteit bevestigde (score ≥ 85 en geen
+conflicten); anders `NULL`. `search_results.extractedData` bewaart de volledige herkomst:
+provider, extractiemethode, bron-URL, tijdstip, land, prijs, verzending, voorraad, identifiers,
+match-basis en notities. Retailers zijn uniek per geregistreerd domein (`retailer_domains.domain`).
+Verzendvoorwaarden naar België per retailer staan in `system_settings["discovery.shippingProfiles"]`,
+productfeeds in `search_sources` (type `PRODUCT_FEED`, `config` gevalideerd met Zod).
+
 ### Migraties
 
-| Migratie                         | Inhoud                                                     |
-| -------------------------------- | ---------------------------------------------------------- |
-| `20261217175403_init`            | `system_settings` (Sprint 0)                               |
-| `20261217223159_full_data_model` | Volledig datamodel, constraints, limiet-trigger (Sprint 1) |
+| Migratie                              | Inhoud                                                     |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `20261217175403_init`                 | `system_settings` (Sprint 0)                               |
+| `20261217223159_full_data_model`      | Volledig datamodel, constraints, limiet-trigger (Sprint 1) |
+| `20261218071500_discovery_provenance` | Herkomst en prijsintegriteit van discovery (Sprint 2)      |
 
 Lokaal: `pnpm db:migrate`. Productie: `docker compose --profile migrate run --rm migrate`.
 De integratietests maken telkens een verse database `<db>_test` aan, passen alle migraties toe

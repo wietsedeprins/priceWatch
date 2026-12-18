@@ -51,3 +51,23 @@ describe("pagination", () => {
     expect(queryBoolean.parse("1")).toBe(true);
   });
 });
+
+describe("money arithmetic", () => {
+  it("adds exactly without floating point errors", async () => {
+    const { addMoney } = await import("./money.js");
+    expect(addMoney("0.10", "0.20")).toBe("0.30");
+    expect(addMoney("199.99", "4.95")).toBe("204.94");
+    expect(addMoney("1", "0.05", "2.5")).toBe("3.55");
+    expect(addMoney()).toBe("0.00");
+  });
+
+  it("compares amounts and rejects invalid input", async () => {
+    const { compareMoney, moneyToCents, centsToMoney } = await import("./money.js");
+    expect(compareMoney("10.00", "9.99")).toBe(1);
+    expect(compareMoney("10", "10.00")).toBe(0);
+    expect(compareMoney("0.99", "1")).toBe(-1);
+    expect(() => moneyToCents("-1")).toThrow(RangeError);
+    expect(centsToMoney(5n)).toBe("0.05");
+    expect(() => centsToMoney(-1n)).toThrow(RangeError);
+  });
+});

@@ -156,6 +156,12 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
   `prisma migrate deploy`); use helpers in `tests/integration/helpers.ts`.
 - Apps take their dependencies via injection (`buildApp({ logger, checks })`) so unit tests
   run without infrastructure.
+- Discovery (Sprint 2): `@pricewatch/discovery` is database-free; the worker persists
+  (`apps/worker/src/discovery`). All third-party HTTP goes through `PoliteFetcher`
+  (domain policy/SSRF, robots.txt, per-domain rate limit, CAPTCHA/login stop). Prices are
+  decimal strings; exact arithmetic via `addMoney`/`compareMoney` (integer cents). Unknown
+  shipping = `shippingCost: null`. Persist idempotently with `runKey`. Tests inject `fetchImpl`/
+  `resolveHost`; never hit the network or paid APIs. Worker CLI: `discover`, `feed:*`, `shipping:*`.
 - Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
   `init: true`, healthchecks, resource limits. Only Caddy publishes ports.
 
@@ -165,7 +171,7 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
 | ----------------------- | ------------------------------------------------------------------ | ----------- |
 | 0 - Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Done        |
 | 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Done        |
-| 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Not started |
+| 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Done        |
 | 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Not started |
 | 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Not started |
 | 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Not started |
