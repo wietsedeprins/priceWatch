@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 
 /** httpOnly cookie holding the API session token (`pws_…`); never readable by scripts. */
 export const SESSION_COOKIE = "pw_session";
@@ -37,4 +38,25 @@ export async function callApi<T = unknown>(
   } catch {
     return { status: 502, body: null };
   }
+}
+
+/**
+ * Server components: GET from the API as the signed-in user. Redirects to the login page
+ * without a (valid) session and shows the 404 page for unknown or foreign resources.
+ */
+export async function apiGet<T>(path: string, nextPath: string): Promise<T | null> {
+  const token = await sessionToken();
+  const login = `/login?next=${encodeURIComponent(nextPath)}`;
+  if (!token) redirect(login);
+  const result = await callApi<T>(path, { token });
+  if (result.status === 401) redirect(login);
+  if (result.status === 404 || result.status === 400) notFound();
+  return result.status < 300 ? result.body : null;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string | null;
+  role: "USER" | "ADMIN";
 }

@@ -33,6 +33,8 @@ const app = await buildApp({
   logger,
   prisma,
   checkQueue,
+  queueStats: () =>
+    checkQueue.getJobCounts("waiting", "active", "delayed", "failed", "completed", "prioritized"),
   push: { vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null, allowedHosts: env.PUSH_ENDPOINT_HOSTS },
   allowedOrigins: [new URL(env.APP_URL).origin, ...env.API_ALLOWED_ORIGINS],
   sessionTtlHours: env.SESSION_TTL_HOURS,

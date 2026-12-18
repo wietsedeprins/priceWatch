@@ -80,6 +80,19 @@
   geweigerd in productie. HTML-sjablonen escapen alle gegevens; links enkel `http(s)`.
 - **Systeemfouten** in meldingen bevatten een generieke tekst, nooit stacktraces of secrets.
 
+## Dashboard en MCP (Sprint 5)
+
+- **MCP HTTP**: alleen via Caddy (HTTPS, `X-Forwarded-Proto`), Host/Origin-validatie,
+  API-sleutel per client (geverifieerd door de API, nooit een gedeelde server-sleutel),
+  rate limit per sleutel, max. 1 MB body, geen sessies. Geen shell-, bestands- of databasetools;
+  de MCP-server spreekt alleen `/api/*` aan.
+- **BFF-proxy**: `/api/pw/*` laat enkel een vaste lijst van dashboard-calls door (geen API-sleutels,
+  geen login, geen open relay) en past dezelfde CSRF-controle toe (Origin + JSON).
+- **Gedeelde zoekbronnen**: aan/uit zetten vereist scope `admin` én rol `ADMIN` (sessies hebben
+  alle scopes, maar een gewone gebruiker mag geen gedeelde configuratie wijzigen). De `config`
+  van een bron (mogelijk met sleutels) wordt nooit teruggegeven.
+- **Links**: winkel-URL's worden alleen als link getoond bij `http(s)` (`rel="noopener noreferrer nofollow"`).
+
 ## Checklist vóór productie
 
 - [x] Zoekprovider configureerbaar (zonder API-toegang enkel mockdata lokaal).

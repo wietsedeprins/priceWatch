@@ -244,9 +244,22 @@ export async function getProduct(prisma: PrismaClient, userId: string, id: strin
     active: true,
     country: { in: tracked.countries },
   };
-  const [bestOffer, offerCount] = await Promise.all([
+  const [bestOffer, bestVerifiedOffer, offerCount] = await Promise.all([
     prisma.productOffer.findFirst({
       where: offerWhere,
+      orderBy: [{ totalPrice: "asc" }, { id: "asc" }],
+      include: { retailer: { select: { id: true, name: true } } },
+    }),
+    // Cheapest offer that can be trusted: verified match, known shipping, not sold out,
+    // in the product's condition (the same basis as price alerts).
+    prisma.productOffer.findFirst({
+      where: {
+        ...offerWhere,
+        verifiedAt: { not: null },
+        shippingCost: { not: null },
+        inStock: { not: false },
+        condition: tracked.product.condition,
+      },
       orderBy: [{ totalPrice: "asc" }, { id: "asc" }],
       include: { retailer: { select: { id: true, name: true } } },
     }),
@@ -255,7 +268,10 @@ export async function getProduct(prisma: PrismaClient, userId: string, id: strin
   return {
     ...toProductDto(tracked),
     offerCount,
+    /** Cheapest active offer, including unverified offers and unknown shipping. */
     bestOffer: bestOffer ? toOfferDto(bestOffer) : null,
+    /** Cheapest verified offer with known shipping (use this to advise a purchase). */
+    bestVerifiedOffer: bestVerifiedOffer ? toOfferDto(bestVerifiedOffer) : null,
     priceStats: await priceStats(prisma, tracked.id),
   };
 }

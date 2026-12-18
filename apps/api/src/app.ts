@@ -9,6 +9,8 @@ import { registerAuthentication } from "./auth/authenticate.js";
 import "./auth/context.js";
 import { registerErrorHandling } from "./plugins/error-handler.js";
 import { alertRoutes } from "./routes/alerts.js";
+import { insightRoutes } from "./routes/insights.js";
+import type { QueueStats } from "./services/insights.js";
 import { authRoutes } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
 import { productRoutes } from "./routes/products.js";
@@ -44,6 +46,8 @@ export interface AppDependencies {
    * server-side calls from the web app) are not browser cross-site requests.
    */
   allowedOrigins?: string[];
+  /** Job counts of the price-check queue for the system status page. */
+  queueStats?: QueueStats;
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -117,6 +121,12 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       await api.register(notificationRoutes, {
         prisma,
         push: deps.push ?? { vapidPublicKey: null, allowedHosts: DEFAULT_PUSH_HOSTS },
+      });
+      await api.register(insightRoutes, {
+        prisma,
+        checks: deps.checks,
+        version: deps.version ?? "0.1.0",
+        ...(deps.queueStats ? { queueStats: deps.queueStats } : {}),
       });
     });
   }

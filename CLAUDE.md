@@ -179,6 +179,15 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
   use the httpOnly `pw_session` cookie and `rejectCrossSite()` (Origin + JSON); the API rejects
   cross-site Origins on mutations. Tests use `MemoryEmailSender`/`MemoryPushSender` or the
   `smtp-server` mock; never real SMTP or push services.
+- Dashboard & MCP (Sprint 5): read models for the dashboard and MCP live in
+  `apps/api/src/services/insights.ts` (`price-series`, `reports/savings`, `search-sources`,
+  `search-status`, `system/status`). Web pages are server components using `apiGet()`
+  (redirects to /login, 404 for foreign ids); client mutations go through the allowlisted BFF
+  proxy `/api/pw/*` (`lib/proxy-routes.ts` - add new browser calls there). Charts: Recharts,
+  data pivoted by `toChartRows()`; numbers are only converted for plotting. The MCP server
+  (`createMcpServer(api)`) registers exactly `TOOL_NAMES` (16); HTTP transport authenticates each
+  caller's own `pwk_` key via `/api/auth/me` and never uses a server-wide key. Advice about the
+  best offer uses `bestVerifiedOffer` (verified, known shipping), never `bestOffer` alone.
 - Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
   `init: true`, healthchecks, resource limits. Only Caddy publishes ports.
 
@@ -191,7 +200,7 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
 | 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Done        |
 | 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Done        |
 | 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Done        |
-| 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Not started |
+| 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Done        |
 | 6 - Production          | Security, backups, monitoring, VPS, E2E tests                      | Not started |
 
 Sprint prompts: `docs/SPRINTS.md`. Recommended: do Sprint 0 + 1 first; build and test the

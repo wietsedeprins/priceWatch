@@ -149,6 +149,12 @@ describe("GET/PATCH/DELETE /api/products/:id", () => {
       shippingKnown: false,
       country: "NL",
     });
+    // The verified best offer never has unknown shipping.
+    expect(res.json().bestVerifiedOffer).toMatchObject({
+      totalPrice: "194.94",
+      shippingKnown: true,
+      verified: true,
+    });
 
     await app.inject({
       method: "PATCH",

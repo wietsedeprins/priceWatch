@@ -7,6 +7,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@pricewatch/database": "workspace:*",
     "@pricewatch/discovery": "workspace:*",
     "@pricewatch/notifications": "workspace:*",

@@ -30,43 +30,65 @@ MCP-server roepen de API aan via het interne Docker-netwerk). Geïmplementeerd i
 
 ## Endpoints
 
-| Methode | Pad                               | Scope | Doel                                                                            |
-| ------- | --------------------------------- | ----- | ------------------------------------------------------------------------------- |
-| GET     | `/api/health`                     | —     | Status van API, database en Redis (503 bij degradatie)                          |
-| GET     | `/api/health/live`                | —     | Liveness                                                                        |
-| POST    | `/api/auth/login`                 | —     | `{ email, password }` → `{ token, expiresAt }`                                  |
-| POST    | `/api/auth/logout`                | read  | Huidige sessie intrekken (204)                                                  |
-| GET     | `/api/auth/me`                    | read  | Gebruiker + type authenticatie en scopes                                        |
-| GET     | `/api/api-keys`                   | admin | API-sleutels (zonder geheim)                                                    |
-| POST    | `/api/api-keys`                   | admin | `{ name, scopes?, expiresInDays? }` → sleutel (eenmalig)                        |
-| DELETE  | `/api/api-keys/:id`               | admin | Sleutel intrekken (204)                                                         |
-| POST    | `/api/products`                   | write | Product toevoegen (zie hieronder) → 201                                         |
-| GET     | `/api/products`                   | read  | Lijst; filters `active`, `q`, `country`                                         |
-| GET     | `/api/products/:id`               | read  | Detail + `bestOffer`, `offerCount` en `priceStats` (zie hieronder)              |
-| PATCH   | `/api/products/:id`               | write | Productgegevens en/of volginstellingen wijzigen                                 |
-| DELETE  | `/api/products/:id`               | write | Deactiveren (soft delete, idempotent); historiek blijft                         |
-| POST    | `/api/products/:id/threshold`     | write | Prijsregel instellen (upsert per type)                                          |
-| GET     | `/api/products/:id/history`       | read  | Prijswaarnemingen; filters `country`, `offerId`, `from`, `to`                   |
-| GET     | `/api/products/:id/offers`        | read  | Aanbiedingen, goedkoopste eerst; `country`, `inStock`, `active`, `condition`    |
-| POST    | `/api/products/:id/check`         | write | "Controleer nu": handmatige prijscontrole in de wachtrij → 202                  |
-| POST    | `/api/checks`                     | write | Handmatige controle van alle actieve producten → 202                            |
-| GET     | `/api/products/:id/checks`        | read  | Controlelogboek (dagelijks en handmatig), nieuwste eerst                        |
-| GET     | `/api/alerts`                     | read  | Alerts; filters `status`, `productId`                                           |
-| GET     | `/api/settings`                   | read  | Instellingen + `productLimit` en `activeProducts`                               |
-| PATCH   | `/api/settings`                   | write | `timezone`, `locale`, `currency` (EUR), `dailyCheckTime`, `name`, `dailyReport` |
-| GET     | `/api/notifications/channels`     | read  | Meldingskanalen (e-mail; Web Push met aantal toestellen)                        |
-| POST    | `/api/notifications/channels`     | write | `{ type: "EMAIL", destination }` → 201 (max 5, 409 bij duplicaat)               |
-| PATCH   | `/api/notifications/channels/:id` | write | `{ enabled?, destination? }`                                                    |
-| DELETE  | `/api/notifications/channels/:id` | write | Kanaal verwijderen (Web Push: ook alle toestellen) → 204                        |
-| POST    | `/api/notifications/test`         | write | Testmelding naar alle actieve kanalen → 202 `{ queued }` (max 1/min)            |
-| GET     | `/api/notifications/logs`         | read  | Leveringslogboek; filters `kind`, `status`, `alertId`                           |
-| GET     | `/api/push/vapid-public-key`      | read  | `{ publicKey }` (503 als Web Push niet geconfigureerd is)                       |
-| GET     | `/api/push/subscriptions`         | read  | Toestellen (zonder sleutels of volledig endpoint)                               |
-| POST    | `/api/push/subscriptions`         | write | `PushSubscription.toJSON()` registreren → 201/200 (max 20 toestellen)           |
-| DELETE  | `/api/push/subscriptions`         | write | `{ endpoint }` afmelden → 204 (404 voor andermans toestel)                      |
+| Methode | Pad                               | Scope | Doel                                                                                                                     |
+| ------- | --------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------ |
+| GET     | `/api/health`                     | —     | Status van API, database en Redis (503 bij degradatie)                                                                   |
+| GET     | `/api/health/live`                | —     | Liveness                                                                                                                 |
+| POST    | `/api/auth/login`                 | —     | `{ email, password }` → `{ token, expiresAt }`                                                                           |
+| POST    | `/api/auth/logout`                | read  | Huidige sessie intrekken (204)                                                                                           |
+| GET     | `/api/auth/me`                    | read  | Gebruiker + type authenticatie en scopes                                                                                 |
+| GET     | `/api/api-keys`                   | admin | API-sleutels (zonder geheim)                                                                                             |
+| POST    | `/api/api-keys`                   | admin | `{ name, scopes?, expiresInDays? }` → sleutel (eenmalig)                                                                 |
+| DELETE  | `/api/api-keys/:id`               | admin | Sleutel intrekken (204)                                                                                                  |
+| POST    | `/api/products`                   | write | Product toevoegen (zie hieronder) → 201                                                                                  |
+| GET     | `/api/products`                   | read  | Lijst; filters `active`, `q`, `country`                                                                                  |
+| GET     | `/api/products/:id`               | read  | Detail + `bestOffer`, `offerCount` en `priceStats` (zie hieronder)                                                       |
+| PATCH   | `/api/products/:id`               | write | Productgegevens en/of volginstellingen wijzigen                                                                          |
+| DELETE  | `/api/products/:id`               | write | Deactiveren (soft delete, idempotent); historiek blijft                                                                  |
+| POST    | `/api/products/:id/threshold`     | write | Prijsregel instellen (upsert per type)                                                                                   |
+| GET     | `/api/products/:id/history`       | read  | Prijswaarnemingen; filters `country`, `offerId`, `from`, `to`                                                            |
+| GET     | `/api/products/:id/offers`        | read  | Aanbiedingen, goedkoopste eerst; `country`, `inStock`, `active`, `condition`                                             |
+| POST    | `/api/products/:id/check`         | write | "Controleer nu": handmatige prijscontrole in de wachtrij → 202                                                           |
+| POST    | `/api/checks`                     | write | Handmatige controle van alle actieve producten → 202                                                                     |
+| GET     | `/api/products/:id/checks`        | read  | Controlelogboek (dagelijks en handmatig), nieuwste eerst                                                                 |
+| GET     | `/api/alerts`                     | read  | Alerts; filters `status`, `productId`                                                                                    |
+| GET     | `/api/alerts?active=true`         | read  | Alleen niet-afgehandelde alerts (`active=false`: afgehandeld)                                                            |
+| POST    | `/api/alerts/:id/resolve`         | write | Alert afhandelen (idempotent, `alert_events` + audit)                                                                    |
+| GET     | `/api/products/:id/price-series`  | read  | Grafiekdata: laagste geschikte totaalprijs per dag (tijdzone gebruiker) en land; `days` (1-365, standaard 90), `country` |
+| GET     | `/api/reports/savings`            | read  | Besparingsrapport per actief product; `days` (standaard 30)                                                              |
+| GET     | `/api/search-sources`             | read  | Zoekbronnen met eigen statistiek (`days`, standaard 7); nooit `config`                                                   |
+| PATCH   | `/api/search-sources/:id`         | admin | `{ enabled }`; vereist ook de rol ADMIN (bronnen zijn gedeeld)                                                           |
+| GET     | `/api/search-status`              | read  | Lopende controles, laatste controle, recente zoekopdrachten; `productId`, `limit`                                        |
+| GET     | `/api/system/status`              | read  | Diensten, wachtrij, planning, eigen controles/meldingen (24 u), outbox-achterstand                                       |
+| GET     | `/api/settings`                   | read  | Instellingen + `productLimit` en `activeProducts`                                                                        |
+| PATCH   | `/api/settings`                   | write | `timezone`, `locale`, `currency` (EUR), `dailyCheckTime`, `name`, `dailyReport`                                          |
+| GET     | `/api/notifications/channels`     | read  | Meldingskanalen (e-mail; Web Push met aantal toestellen)                                                                 |
+| POST    | `/api/notifications/channels`     | write | `{ type: "EMAIL", destination }` → 201 (max 5, 409 bij duplicaat)                                                        |
+| PATCH   | `/api/notifications/channels/:id` | write | `{ enabled?, destination? }`                                                                                             |
+| DELETE  | `/api/notifications/channels/:id` | write | Kanaal verwijderen (Web Push: ook alle toestellen) → 204                                                                 |
+| POST    | `/api/notifications/test`         | write | Testmelding naar alle actieve kanalen → 202 `{ queued }` (max 1/min)                                                     |
+| GET     | `/api/notifications/logs`         | read  | Leveringslogboek; filters `kind`, `status`, `alertId`                                                                    |
+| GET     | `/api/push/vapid-public-key`      | read  | `{ publicKey }` (503 als Web Push niet geconfigureerd is)                                                                |
+| GET     | `/api/push/subscriptions`         | read  | Toestellen (zonder sleutels of volledig endpoint)                                                                        |
+| POST    | `/api/push/subscriptions`         | write | `PushSubscription.toJSON()` registreren → 201/200 (max 20 toestellen)                                                    |
+| DELETE  | `/api/push/subscriptions`         | write | `{ endpoint }` afmelden → 204 (404 voor andermans toestel)                                                               |
 
 `:id` van een product is de id van het **gevolgde product** (per gebruiker); `productId` in de
 response is het gedeelde catalogusproduct.
+
+### Dashboard en MCP (Sprint 5)
+
+- `GET /api/products/:id` bevat naast `bestOffer` (goedkoopste actieve aanbieding, ook met
+  onbekende verzending) ook `bestVerifiedOffer`: de goedkoopste geverifieerde aanbieding met
+  gekende verzending, op voorraad en in de juiste conditie (dezelfde basis als alerts).
+- `price-series` telt enkel alert-geschikte waarnemingen (geverifieerd, gekende verzending) in de
+  landen en conditie van het product.
+- Besparingsrapport: per product `currentBestPrice`, `highestBestPrice` (hoogste beste prijs in de
+  periode), `savings` = hoogste − huidige (nooit negatief), `savingsPercent`, `thresholdPrice`,
+  `distanceToThreshold` (negatief = onder de doelprijs), `belowThreshold`; `totals` met exacte
+  som. Alle bedragen zijn strings met 2 decimalen.
+- Web-BFF: de browser gebruikt `/api/pw/<pad>` (Next.js), dat alleen een vaste lijst
+  (methode, pad) doorlaat naar de API met het sessietoken uit de cookie; al het andere → 404.
 
 ### Meldingen (Sprint 4)
 

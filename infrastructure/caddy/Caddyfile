@@ -4,7 +4,7 @@
 {$APP_DOMAIN} {
 	encode zstd gzip
 
-	# MCP: Streamable HTTP transport (authenticated; implemented in Sprint 5).
+	# MCP: Streamable HTTP transport (API key per client; Host/Origin checked; Caddy sets X-Forwarded-Proto).
 	@mcp path /mcp /mcp/*
 	handle @mcp {
 		reverse_proxy mcp:3005

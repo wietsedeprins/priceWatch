@@ -112,6 +112,22 @@ Gebruik: aanmelden op `/login`, daarna `/meldingen` → "Pushmeldingen inschakel
 "Testmelding sturen". Dagrapport inschakelen: `PATCH /api/settings { "dailyReport": true }`
 (verstuurd ±90 minuten na de dagelijkse controle).
 
+## MCP-server (Sprint 5)
+
+- Lokaal (Claude Code, STDIO): `.mcp.json.example` → `.mcp.json`, met een eigen API-sleutel
+  (`apikey:create --scopes read,write`).
+- VPS: de container `mcp` draait met `MCP_TRANSPORT=http` achter Caddy op `https://<domein>/mcp`.
+  Zet `APP_URL` correct (bepaalt de toegestane Host en Origin) of stel `MCP_ALLOWED_HOSTS` en
+  `MCP_ALLOWED_ORIGINS` expliciet in. Elke client krijgt een eigen sleutel:
+
+```bash
+docker compose run --rm api node dist/cli.js apikey:create --email jij@example.be --name claude-laptop --scopes read,write
+claude mcp add --transport http --scope user pricewatch https://pricewatch.example.be/mcp \
+  --header "Authorization: Bearer pwk_..."
+```
+
+Intrekken: `apikey:revoke` (binnen een minuut geweigerd door de MCP-server).
+
 ## Productie (Europese VPS)
 
 | Onderdeel          | Specificatie                   |
