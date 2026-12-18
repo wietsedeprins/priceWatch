@@ -60,7 +60,11 @@ export function PushControls({ pushConfigured }: { pushConfigured: boolean }) {
       if (cancelled) return;
       if (Notification.permission === "denied") setState("denied");
       else setState(sub ? "on" : "off");
-    })();
+    })().catch(() => {
+      // Registration can be refused (private mode, untrusted certificate, browser policy):
+      // push is then not available on this device instead of an unhandled rejection.
+      if (!cancelled) setState("unsupported");
+    });
     // The browser rotated the subscription: register the new one with the server.
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "pushsubscriptionchange") {

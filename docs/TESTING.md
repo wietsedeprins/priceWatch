@@ -8,7 +8,8 @@
   Nooit afhankelijk van betaalde API's → mock provider voor discovery.
 - **Integratie** (`tests/integration/`): API + PostgreSQL + Redis (Docker), migraties,
   gebruikersisolatie, outbox, BullMQ-jobs, notificaties met mock SMTP / gemockte push.
-- **E2E** (`tests/e2e/`): Playwright tegen dashboard en MCP (STDIO + HTTP).
+- **E2E** (`tests/e2e/`): Playwright tegen de volledige productiestack (Caddy HTTPS, web, API,
+  workers, MCP over HTTP, PostgreSQL, Redis), desktop en mobiel.
 - Tests draaien vóór elke commit; nooit beweren dat tests slagen zonder ze uit te voeren.
 
 ## Verplichte scenario's per sprint
@@ -50,6 +51,31 @@
   API, read-only sleutel, productlimiet, meldingen; HTTP-transport met echte API-sleutels).
 - Sprint 6: worker-herstart, queue-herstel, notificatieretries, outbox-herstel, provider-uitval,
   database-uitval, ongeldige retailer-responses, productie-Docker-build, back-up + restore.
+  Geïmplementeerd in `tests/integration/resilience.test.ts` (echte PostgreSQL/Redis/BullMQ:
+  gecrashte worker → stalled job overgenomen en één keer afgerond; Redis onbereikbaar → outbox
+  blijft staan en wordt later doorgezet; verloren meldingsjobs opnieuw (eenmalig); schedulers
+  terug na Redis-dataverlies; SMTP down → retry, daarna precies één mail; database down → 503
+  zonder verbindingsgegevens en een retrybare job die daarna slaagt; zoek-API down → PARTIAL met
+  bekende pagina's; negatieve prijs, kapotte JSON-LD, binaire inhoud, HTTP 500, USD, te groot,
+  CAPTCHA en ontbrekende prijs → niets verzonnen; dataretentie),
+  `tests/integration/ratelimit.test.ts` (login-limiet per bezoeker achter de web-container,
+  geen spoofing), `apps/worker/src/maintenance/maintenance.test.ts`,
+  `infrastructure/scripts/preflight.test.ts`, `apps/api/src/env.test.ts` en de E2E-suite
+  `tests/e2e/` (aanmelden/afmelden en sessie-intrekking, cookievlaggen, beste geverifieerde
+  aanbieding, grafiek, prijsregel, handmatige controle, product toevoegen, alert afhandelen,
+  alle pagina's zonder consolefouten, 404, HTTP→HTTPS, securityheaders, API niet publiek, CSRF,
+  MCP via Caddy met/zonder sleutel en vreemde Origin). Back-up + hersteltest draaien in CI tegen
+  dezelfde stack (`backup.sh` versleuteld, `restore-test.sh`).
+
+## Commando's
+
+```bash
+pnpm test                                  # unit (geen infrastructuur nodig)
+pnpm docker:dev:up && pnpm test:integration
+bash tests/e2e/stack.sh up                 # productiestack (pricewatch-e2e) op https://localhost
+pnpm --filter @pricewatch/e2e-tests test   # Playwright (eenmalig: pnpm --filter @pricewatch/e2e-tests exec playwright install chromium)
+bash tests/e2e/stack.sh down               # stack en volumes verwijderen
+```
 
 ## Acceptatietests
 

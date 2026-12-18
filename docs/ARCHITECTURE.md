@@ -132,7 +132,8 @@ Voorzie ook een handmatige "Controleer nu"-actie.
   houdt schedulers in lijn met de instellingen en verwijdert die van gebruikers zonder dagelijkse
   producten.
 - **Jobs** op de queue `price-check`: `daily-run` (fan-out: één `check-product` per actief
-  dagelijks product), `check-product` (dagelijks of handmatig) en `sync-schedulers`.
+  dagelijks product), `check-product` (dagelijks of handmatig), `sync-schedulers`,
+  `daily-report` en (Sprint 6) `retention` en `reconcile-outbox`.
   Job-ids zijn idempotentiesleutels (BullMQ weigert `:` in eigen ids): `check_<product>_<JJJJMMDD>`
   (één dagelijkse controle per lokale kalenderdag) en `manual_<product>_<minuut>`
   ("Controleer nu", dubbelklik-veilig). Retries: 4 pogingen, exponentiële backoff vanaf 30 s.
@@ -346,3 +347,26 @@ aanbieding en een match die aan de ingestelde minimumcriteria voldoet.
 | caddy               | HTTPS/reverse proxy | 80 en 443              |
 
 Poorten: web 3000, api 3001, worker 3002 (health), notification-worker 3003 (health), mcp 3005.
+
+Netwerken (Sprint 6): `backend` is intern (geen internettoegang) en verbindt alle diensten;
+`egress` geeft alleen de worker (webshops, zoek-API), de notification-worker (SMTP, pushdiensten)
+en Caddy (ACME) toegang naar buiten.
+
+## Onderhoud en herstel (Sprint 6)
+
+Naast de dagelijkse schedulers houdt de worker drie onderhoudsschedulers op de queue
+`price-check` aan (`ensureMaintenanceSchedulers`: bij start en elke 5 minuten, alleen
+aangemaakt als ze ontbreken of gewijzigd zijn, zodat ze na Redis-dataverlies vanzelf terugkomen):
+
+| Scheduler          | Job                | Wanneer               | Doel                                                         |
+| ------------------ | ------------------ | --------------------- | ------------------------------------------------------------ |
+| `sync-schedulers`  | `sync-schedulers`  | elke 5 min            | dagelijkse schedulers in lijn met `user_settings`            |
+| `retention`        | `retention`        | 03:30 Europe/Brussels | oude gegevens in eindtoestand verwijderen (batches)          |
+| `reconcile-outbox` | `reconcile-outbox` | elke 10 min           | verwerkte outbox-events zonder job in Redis opnieuw plaatsen |
+
+`reconcile-outbox` kijkt naar events die 10 minuten tot 6 dagen geleden doorgezet zijn (voltooide
+meldingsjobs blijven 7 dagen bewaard, dus een ontbrekende job is echt verloren) en plaatst ze
+opnieuw met dezelfde job-id; levering is idempotent per `deliveryKey`.
+
+Back-ups draaien op de host (cron), niet in een container: `infrastructure/backups/backup.sh`
+gebruikt `pg_dump` in de postgres-container; zie [OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md).

@@ -3,6 +3,7 @@ packages:
   - packages/*
   - mcp/*
   - tests/integration
+  - tests/e2e
 
 # pnpm 10 blocks dependency install scripts by default; allow only what we need.
 onlyBuiltDependencies:
@@ -12,3 +13,8 @@ onlyBuiltDependencies:
   - sharp
   - msgpackr-extract
   - unrs-resolver
+
+# Security patch for a transitive dev dependency (prisma CLI -> @prisma/config -> effect;
+# GHSA-7589-6fvf-x4pw). Remove when prisma ships a fixed range.
+overrides:
+  effect: 3.22.6

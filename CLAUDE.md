@@ -123,6 +123,9 @@ pnpm build                   # all packages + apps (Next.js standalone)
 pnpm format                  # prettier
 
 pnpm --filter @pricewatch/mcp dev          # MCP server on STDIO (dev)
+bash tests/e2e/stack.sh up && pnpm --filter @pricewatch/e2e-tests test   # E2E (prod stack)
+bash tests/e2e/stack.sh down
+infrastructure/scripts/preflight.sh        # check a production .env
 docker compose --profile migrate build     # production images (+ migrate job)
 docker compose --profile migrate run --rm migrate   # production migrations (separate step)
 ```
@@ -190,18 +193,35 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
   best offer uses `bestVerifiedOffer` (verified, known shipping), never `bestOffer` alone.
 - Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
   `init: true`, healthchecks, resource limits. Only Caddy publishes ports.
+- Production (Sprint 6): images pinned to exact versions (bump deliberately, also in CI).
+  Compose networks: `backend` is `internal` (no internet for postgres/redis/api/web/mcp);
+  only worker, notification-worker and caddy join `egress`. App containers `cap_drop: ALL`.
+  Redis requires `REDIS_PASSWORD`, runs AOF + RDB with `noeviction` (BullMQ). The visitor IP
+  travels Caddy `X-Real-IP` -> web `callApi()` -> API `X-Forwarded-For`, trusted only from
+  private networks (`API_TRUST_PROXY`); never set `trustProxy: true`. Prisma connection errors
+  map to 503. Maintenance schedulers (`sync-schedulers`, `retention` 03:30, `reconcile-outbox`)
+  are ensured by the worker at start and every 5 min (`ensureMaintenanceSchedulers`, create
+  only when missing/changed). Retention only deletes rows in a final state, in batches; price
+  history is kept by default; outbox retention must stay <= notification-log retention.
+  Ops scripts: `infrastructure/scripts/preflight.sh` (.env check, never prints secrets),
+  `infrastructure/scripts/monitor.sh`, `infrastructure/backups/{backup,restore,restore-test}.sh`
+  (pg_dump via the postgres container, AES-256 with a passphrase file, checksum). E2E:
+  `tests/e2e` (Playwright 1.63.0) against the production stack (`tests/e2e/stack.sh up|down`,
+  compose project `pricewatch-e2e`, env via `PRICEWATCH_ENV_FILE`); CI runs it plus a
+  backup/restore test. Docs: `FINAL_INSTALLATION.md`, `PRODUCTION_CHECKLIST.md`,
+  `SECURITY_AUDIT.md`, `OPERATIONS_MANUAL.md`.
 
 ## Sprint status
 
-| Sprint                  | Scope                                                              | Status      |
-| ----------------------- | ------------------------------------------------------------------ | ----------- |
-| 0 - Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Done        |
-| 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Done        |
-| 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Done        |
-| 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Done        |
-| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Done        |
-| 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Done        |
-| 6 - Production          | Security, backups, monitoring, VPS, E2E tests                      | Not started |
+| Sprint                  | Scope                                                              | Status |
+| ----------------------- | ------------------------------------------------------------------ | ------ |
+| 0 - Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Done   |
+| 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Done   |
+| 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Done   |
+| 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Done   |
+| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Done   |
+| 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Done   |
+| 6 - Production          | Security, backups, monitoring, VPS, E2E tests                      | Done   |
 
 Sprint prompts: `docs/SPRINTS.md`. Recommended: do Sprint 0 + 1 first; build and test the
 discovery engine (highest risk) in isolation before the rest depends on it.
@@ -216,6 +236,10 @@ discovery engine (highest risk) in isolation before the rest depends on it.
 - `docs/DEPLOYMENT.md` - local (Mac) and VPS installation, Docker, Caddy, backups
 - `docs/TESTING.md` - testing strategy and the 18 acceptance tests
 - `docs/SPRINTS.md` - sprint planning and prompts
+- `docs/FINAL_INSTALLATION.md` - production installation on the VPS, step by step
+- `docs/PRODUCTION_CHECKLIST.md` - checklist before trusting a production install
+- `docs/SECURITY_AUDIT.md` - Sprint 6 audit: findings, fixes, residual risks
+- `docs/OPERATIONS_MANUAL.md` - operations: schedule, logs, CLI, retention, backup/restore, incidents
 
 ## Completion report
 

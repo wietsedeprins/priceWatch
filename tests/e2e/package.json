@@ -1,0 +1,17 @@
+{
+  "name": "@pricewatch/e2e-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stack:up": "bash stack.sh up",
+    "stack:down": "bash stack.sh down",
+    "test": "playwright test --trace off",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3"
+  }
+}

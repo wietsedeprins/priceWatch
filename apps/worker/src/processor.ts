@@ -15,7 +15,9 @@ export type PriceCheckResult =
   | PriceCheckRunResult
   | { status: "fanned-out"; checkDate: string | null; enqueued: number }
   | { status: "synced"; upserted: number; unchanged: number; removed: number }
-  | { status: "report-queued"; queued: boolean };
+  | { status: "report-queued"; queued: boolean }
+  | { status: "retention"; deleted: Record<string, number> }
+  | { status: "reconciled"; checked: number; requeued: number };
 
 export interface PriceCheckDeps {
   /** Discovery, persistence and alert evaluation for one tracked product. */
@@ -32,6 +34,10 @@ export interface PriceCheckDeps {
   syncSchedulers: () => Promise<{ upserted: number; unchanged: number; removed: number }>;
   /** Writes the daily-report outbox event (the notification worker renders and sends it). */
   queueDailyReport?: (userId: string, checkDate: string) => Promise<{ queued: boolean }>;
+  /** Nightly data retention. */
+  retention?: () => Promise<Record<string, number>>;
+  /** Re-queue notification jobs that are missing from Redis. */
+  reconcileOutbox?: () => Promise<{ checked: number; requeued: number }>;
   /** Per-product lock (Redis). Without it checks are not serialised (unit tests). */
   lock?: { redis: LockRedis; ttlMs: number };
 }
@@ -80,6 +86,13 @@ export function createPriceCheckProcessor(logger: Logger, deps: PriceCheckDeps) 
           ...(await deps.queueDailyReport(data.userId, data.checkDate)),
         };
       }
+      case PRICE_CHECK_JOBS.retention:
+        return { status: "retention", deleted: deps.retention ? await deps.retention() : {} };
+      case PRICE_CHECK_JOBS.reconcileOutbox:
+        return {
+          status: "reconciled",
+          ...(deps.reconcileOutbox ? await deps.reconcileOutbox() : { checked: 0, requeued: 0 }),
+        };
       case PRICE_CHECK_JOBS.syncSchedulers:
         return { status: "synced", ...(await deps.syncSchedulers()) };
       case PRICE_CHECK_JOBS.checkProduct: {

@@ -103,3 +103,52 @@ describe("error handling", () => {
     expect(res.headers["x-request-id"]).toBe("abc-123");
   });
 });
+
+describe("client address behind the web container", () => {
+  async function ipApp(trustProxy?: string | boolean) {
+    const app = await buildApp({
+      logger,
+      checks: {},
+      ...(trustProxy === undefined ? {} : { trustProxy }),
+    });
+    app.get("/test/ip", async (req) => ({ ip: req.ip }));
+    return app;
+  }
+
+  it("uses X-Forwarded-For from a private-network peer (web container)", async () => {
+    const app = await ipApp();
+    for (const remoteAddress of ["127.0.0.1", "172.18.0.5", "10.1.2.3"]) {
+      const res = await app.inject({
+        method: "GET",
+        url: "/test/ip",
+        remoteAddress,
+        headers: { "x-forwarded-for": "203.0.113.9" },
+      });
+      expect(res.json().ip).toBe("203.0.113.9");
+    }
+  });
+
+  it("ignores X-Forwarded-For from a public peer (no spoofing)", async () => {
+    const res = await (
+      await ipApp()
+    ).inject({
+      method: "GET",
+      url: "/test/ip",
+      remoteAddress: "198.51.100.20",
+      headers: { "x-forwarded-for": "203.0.113.9" },
+    });
+    expect(res.json().ip).toBe("198.51.100.20");
+  });
+
+  it("can trust nothing at all", async () => {
+    const res = await (
+      await ipApp(false)
+    ).inject({
+      method: "GET",
+      url: "/test/ip",
+      remoteAddress: "127.0.0.1",
+      headers: { "x-forwarded-for": "203.0.113.9" },
+    });
+    expect(res.json().ip).toBe("127.0.0.1");
+  });
+});

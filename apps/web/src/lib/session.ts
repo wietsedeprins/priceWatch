@@ -1,4 +1,5 @@
-import { cookies } from "next/headers";
+import { cookies, headers as requestHeaders } from "next/headers";
+import { clientIpFrom } from "./client-ip";
 import { notFound, redirect } from "next/navigation";
 
 /** httpOnly cookie holding the API session token (`pws_…`); never readable by scripts. */
@@ -16,7 +17,19 @@ export interface ApiResult<T = unknown> {
   body: T | null;
 }
 
-/** Server-side call to the internal API, authenticated with the session token. */
+/** The visitor's IP (set by Caddy), or null outside a request or without Caddy. */
+async function currentClientIp(): Promise<string | null> {
+  try {
+    return clientIpFrom((await requestHeaders()).get("x-real-ip"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Server-side call to the internal API, authenticated with the session token. The visitor's
+ * IP travels along as `X-Forwarded-For` (the API trusts it only from private networks).
+ */
 export async function callApi<T = unknown>(
   path: string,
   init: { method?: string; body?: unknown; token?: string | null; userAgent?: string | null } = {},
@@ -25,6 +38,8 @@ export async function callApi<T = unknown>(
   if (init.token) headers.authorization = `Bearer ${init.token}`;
   if (init.body !== undefined) headers["content-type"] = "application/json";
   if (init.userAgent) headers["user-agent"] = init.userAgent;
+  const ip = await currentClientIp();
+  if (ip) headers["x-forwarded-for"] = ip;
   try {
     const res = await fetch(new URL(path, apiBase()), {
       method: init.method ?? "GET",

@@ -1,8 +1,19 @@
 # PriceWatch OS - reverse proxy. Only Caddy is publicly reachable (80/443).
-# APP_DOMAIN comes from .env (e.g. pricewatch.example.be). Use "localhost" for a local test.
+# APP_DOMAIN comes from .env (e.g. pricewatch.example.be). Use "localhost" for a local test
+# (Caddy then uses its own internal CA instead of Let's Encrypt).
+
+{
+	# Caddy's own admin API stays off: configuration only comes from this file.
+	admin off
+}
 
 {$APP_DOMAIN} {
 	encode zstd gzip
+
+	# Small bodies only: the dashboard and MCP send JSON (API and MCP also enforce 1 MB).
+	request_body {
+		max_size 1MB
+	}
 
 	# MCP: Streamable HTTP transport (API key per client; Host/Origin checked; Caddy sets X-Forwarded-Proto).
 	@mcp path /mcp /mcp/*
@@ -11,13 +22,30 @@
 	}
 
 	handle {
-		reverse_proxy web:3000
+		# The visitor's address for per-IP rate limits (login). Caddy overwrites any value
+		# the client sent; the web app forwards it to the internal API.
+		reverse_proxy web:3000 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy same-origin
+		# "?" = only when the app did not set its own (the service worker has a stricter one).
+		?Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		-Server
+		-X-Powered-By
+	}
+
+	# Access log to stdout (rotated by Docker's json-file driver). Caddy redacts the
+	# Authorization and Cookie headers unless "log_credentials" is set (never set it).
+	log {
+		output stdout
+		format json
 	}
 }

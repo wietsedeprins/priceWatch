@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_DB: pricewatch
           POSTGRES_USER: pricewatch
@@ -45,7 +45,7 @@ jobs:
           --health-cmd "pg_isready -U pricewatch -d pricewatch"
           --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: redis:7.4.12-alpine
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
@@ -65,15 +65,47 @@ jobs:
       - run: pnpm test:integration
 
   docker:
-    name: Docker build
+    name: Docker build, E2E and backup/restore
     runs-on: ubuntu-latest
     needs: checks
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Validate compose files
         run: |
           cp .env.example .env
-          DB_PASSWORD=ci APP_DOMAIN=localhost docker compose -f docker-compose.yml config -q
+          DB_PASSWORD=ci REDIS_PASSWORD=ci APP_DOMAIN=localhost docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.dev.yml config -q
-      - name: Build images
-        run: DB_PASSWORD=ci APP_DOMAIN=localhost docker compose --profile migrate build
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build images and start the production stack (Caddy HTTPS on localhost)
+        run: bash tests/e2e/stack.sh up
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @pricewatch/e2e-tests exec playwright install --with-deps chromium
+      - name: E2E tests
+        run: pnpm --filter @pricewatch/e2e-tests test
+      - name: Backup and restore test
+        env:
+          COMPOSE: docker compose --env-file tests/e2e/.env.e2e -p pricewatch-e2e
+          PRICEWATCH_ENV_FILE: tests/e2e/.env.e2e
+          BACKUP_DIR: ${{ runner.temp }}/backups
+        run: |
+          openssl rand -hex 32 > "$RUNNER_TEMP/backup-pass" && chmod 600 "$RUNNER_TEMP/backup-pass"
+          BACKUP_PASSPHRASE_FILE="$RUNNER_TEMP/backup-pass" infrastructure/backups/backup.sh
+          BACKUP_PASSPHRASE_FILE="$RUNNER_TEMP/backup-pass" infrastructure/backups/restore-test.sh
+      - name: Stack logs on failure
+        if: failure()
+        run: docker compose --env-file tests/e2e/.env.e2e -p pricewatch-e2e logs --no-color --tail 200
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report
+          retention-days: 7
+      - name: Stop the stack
+        if: always()
+        run: bash tests/e2e/stack.sh down

@@ -5,6 +5,10 @@ import {
   PRICE_CHECK_JOB_OPTIONS,
   PRICE_CHECK_JOBS,
   SYNC_SCHEDULER_ID,
+  RECONCILE_OUTBOX_INTERVAL_MS,
+  RECONCILE_OUTBOX_SCHEDULER_ID,
+  RETENTION_CRON,
+  RETENTION_SCHEDULER_ID,
   dailyCheckJobId,
   dailyReportJobId,
   DAILY_REPORT_DELAY_MS,
@@ -106,13 +110,62 @@ export async function syncDailySchedulers(
   return { upserted, unchanged, removed };
 }
 
-/** Maintenance scheduler that re-syncs the daily schedulers every few minutes. */
-export async function ensureSyncScheduler(queue: Pick<Queue, "upsertJobScheduler">) {
-  await queue.upsertJobScheduler(
-    SYNC_SCHEDULER_ID,
-    { every: SCHEDULER_SYNC_INTERVAL_MS },
-    { name: PRICE_CHECK_JOBS.syncSchedulers, data: {}, opts: { attempts: 1 } },
-  );
+interface FixedScheduler {
+  id: string;
+  repeat: { every: number } | { pattern: string; tz: string };
+  name: string;
+}
+
+/** Schedulers that always exist: scheduler sync, nightly retention and outbox recovery. */
+export const MAINTENANCE_SCHEDULERS: FixedScheduler[] = [
+  {
+    id: SYNC_SCHEDULER_ID,
+    repeat: { every: SCHEDULER_SYNC_INTERVAL_MS },
+    name: PRICE_CHECK_JOBS.syncSchedulers,
+  },
+  {
+    id: RETENTION_SCHEDULER_ID,
+    repeat: { pattern: RETENTION_CRON, tz: DEFAULT_TIMEZONE },
+    name: PRICE_CHECK_JOBS.retention,
+  },
+  {
+    id: RECONCILE_OUTBOX_SCHEDULER_ID,
+    repeat: { every: RECONCILE_OUTBOX_INTERVAL_MS },
+    name: PRICE_CHECK_JOBS.reconcileOutbox,
+  },
+];
+
+const sameRepeat = (
+  current: { every?: number | string | null; pattern?: string | null; tz?: string | null },
+  repeat: FixedScheduler["repeat"],
+) =>
+  "every" in repeat
+    ? Number(current.every) === repeat.every
+    : current.pattern === repeat.pattern && current.tz === repeat.tz;
+
+/**
+ * Create the maintenance schedulers that are missing or changed. Existing ones are left
+ * alone (re-upserting an "every" scheduler would move its next run). The worker calls this
+ * at start and periodically, so the schedulers come back by themselves after Redis lost its
+ * data; the sync job then restores the daily schedulers of every user.
+ */
+export async function ensureMaintenanceSchedulers(
+  queue: Pick<Queue, "upsertJobScheduler" | "getJobScheduler">,
+  logger?: Logger,
+): Promise<{ created: number }> {
+  let created = 0;
+  for (const scheduler of MAINTENANCE_SCHEDULERS) {
+    const current = await queue.getJobScheduler(scheduler.id);
+    if (current && sameRepeat(current, scheduler.repeat)) continue;
+    await queue.upsertJobScheduler(scheduler.id, scheduler.repeat, {
+      name: scheduler.name,
+      data: {},
+      opts: { attempts: 1, removeOnComplete: { count: 50 }, removeOnFail: { count: 50 } },
+    });
+    created++;
+    logger?.info({ schedulerId: scheduler.id }, "Maintenance scheduler created");
+  }
+  return { created };
 }
 
 /**

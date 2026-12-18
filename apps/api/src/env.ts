@@ -23,6 +23,11 @@ export const apiEnvSchema = baseEnvSchema
       .default(168),
     RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
     RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().min(1).default(10),
+    /** Peers allowed to set X-Forwarded-For (proxy-addr list); default: private networks. */
+    API_TRUST_PROXY: z
+      .string()
+      .regex(/^[\w.:/,\s-]+$/)
+      .default("loopback,linklocal,uniquelocal"),
     /** Public app URL: its origin is allowed for browser mutations (CSRF check). */
     APP_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:3000"),
     /** Extra allowed origins, comma-separated (e.g. a second domain). */
@@ -40,6 +45,16 @@ export const apiEnvSchema = baseEnvSchema
     // Only the public VAPID key: the private key is used by the notification worker alone.
     VAPID_PUBLIC_KEY: pushEnvSchema.shape.VAPID_PUBLIC_KEY,
     PUSH_ENDPOINT_HOSTS: pushEnvSchema.shape.PUSH_ENDPOINT_HOSTS,
+  })
+  .superRefine((env, ctx) => {
+    // Session cookies are only marked Secure over HTTPS; production is always behind Caddy.
+    if (env.NODE_ENV === "production" && !env.APP_URL.startsWith("https://")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["APP_URL"],
+        message: "Must use https:// in production",
+      });
+    }
   });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

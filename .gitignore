@@ -48,3 +48,6 @@ infrastructure/backups/*.dump
 # Generated
 packages/database/src/generated/
 next-env.d.ts
+
+# Database backups (infrastructure/backups/backup.sh)
+/backups/
