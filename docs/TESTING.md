@@ -21,6 +21,13 @@
   echte Chromium wanneer Playwright geïnstalleerd is (anders overgeslagen).
 - Sprint 3: drempel wel/niet gekruist, onbekende verzending, prijsstijging, nieuw laagterecord,
   worker-herstart, dubbele uitvoering, zomer-/wintertijd (DST).
+  Geïmplementeerd in `packages/price-engine/tests/` (regels, exacte percentages, dedupeKey),
+  `apps/worker/src/processor.test.ts` (jobtypes, lock-overname na herstart, DST via BullMQ
+  `getNextMillis`: 07:00 Brussel = 05:00 UTC zomer / 06:00 UTC winter, ook op de omschakeldagen)
+  en `tests/integration/price-engine.test.ts` (echte PostgreSQL/Redis/BullMQ: alerts + outbox in
+  één transactie, onbekende verzending, prijsstijging, nieuw laagterecord, nieuwe aanbieding,
+  gelijktijdige en herhaalde uitvoering, crash na opslag, BullMQ-retry, scheduler-sync,
+  dagelijkse fan-out, outbox-relay, API "Controleer nu").
 - Sprint 4: mock SMTP, gemockte push, retries zonder duplicaten, ongeldige subscriptions.
 - Sprint 5: elke MCP-tool, ongeautoriseerde requests, CRUD, grafieken, HTTP-transport.
 - Sprint 6: worker-herstart, queue-herstel, notificatieretries, outbox-herstel, provider-uitval,

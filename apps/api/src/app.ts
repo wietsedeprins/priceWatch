@@ -12,6 +12,7 @@ import { authRoutes } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
 import { productRoutes } from "./routes/products.js";
 import { settingsRoutes } from "./routes/settings.js";
+import type { CheckQueue } from "./services/checks.js";
 
 export interface RateLimitOptions {
   /** Requests per minute per client IP for regular routes. */
@@ -31,6 +32,8 @@ export interface AppDependencies {
   sessionTtlHours?: number;
   /** false disables rate limiting (tests). */
   rateLimit?: RateLimitOptions | false;
+  /** Price-check queue for manual checks; without it those endpoints answer 503. */
+  checkQueue?: CheckQueue;
 }
 
 /** Build the Fastify app. Dependencies are injected so tests can run without infrastructure. */
@@ -79,7 +82,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
         sessionTtlHours: deps.sessionTtlHours ?? 168,
         loginRateLimitMax: limits ? limits.loginMax : 1_000_000,
       });
-      await api.register(productRoutes, { prisma });
+      await api.register(productRoutes, {
+        prisma,
+        ...(deps.checkQueue ? { checkQueue: deps.checkQueue } : {}),
+      });
       await api.register(alertRoutes, { prisma });
       await api.register(settingsRoutes, { prisma });
     });

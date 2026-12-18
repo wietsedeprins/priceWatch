@@ -115,13 +115,30 @@ match-basis en notities. Retailers zijn uniek per geregistreerd domein (`retaile
 Verzendvoorwaarden naar België per retailer staan in `system_settings["discovery.shippingProfiles"]`,
 productfeeds in `search_sources` (type `PRODUCT_FEED`, `config` gevalideerd met Zod).
 
+### Price engine (Sprint 3)
+
+| Wijziging                                                 | Waarom                                                                              |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Tabel `price_checks` (enum `CheckTrigger`: DAILY, MANUAL) | Eén rij per controle (job-id = uniek `checkKey`): status, pogingen, statistieken    |
+| `search_runs.priceCheckId` (FK, SET NULL)                 | Zoekruns en waarnemingen horen bij een controle (historiek per controle)            |
+| `price_observations.alertEligible` (standaard false)      | Mag deze prijs een alert geven (beslist bij opslag door `@pricewatch/price-engine`) |
+| CHECK `price_observations_eligible_shipping_check`        | Een alert-geschikte waarneming heeft altijd gekende verzendkosten                   |
+| CHECK `price_checks_counters_check`                       | Tellers nooit negatief, geschikt ≤ gevonden                                         |
+| Partiële index `outbox_events_unprocessed_idx`            | De outbox-relay leest enkel onverwerkte events                                      |
+
+`price_checks` bewaart per controle: beste totaalprijs en aanbieding, beste prijs van de vorige
+controle, historisch laagste (vóór deze controle), procentuele wijziging en aantal alerts.
+Waarnemingen van vóór Sprint 3 hebben `alertEligible = false` en tellen niet als historiek.
+`alerts.dedupeKey` is een SHA-256 (zie ARCHITECTURE.md, Sprint 3).
+
 ### Migraties
 
-| Migratie                              | Inhoud                                                     |
-| ------------------------------------- | ---------------------------------------------------------- |
-| `20261217175403_init`                 | `system_settings` (Sprint 0)                               |
-| `20261217223159_full_data_model`      | Volledig datamodel, constraints, limiet-trigger (Sprint 1) |
-| `20261218071500_discovery_provenance` | Herkomst en prijsintegriteit van discovery (Sprint 2)      |
+| Migratie                              | Inhoud                                                      |
+| ------------------------------------- | ----------------------------------------------------------- |
+| `20261217175403_init`                 | `system_settings` (Sprint 0)                                |
+| `20261217223159_full_data_model`      | Volledig datamodel, constraints, limiet-trigger (Sprint 1)  |
+| `20261218071500_discovery_provenance` | Herkomst en prijsintegriteit van discovery (Sprint 2)       |
+| `20261218090000_price_engine`         | Prijscontroles, alert-geschiktheid, outbox-index (Sprint 3) |
 
 Lokaal: `pnpm db:migrate`. Productie: `docker compose --profile migrate run --rm migrate`.
 De integratietests maken telkens een verse database `<db>_test` aan, passen alle migraties toe

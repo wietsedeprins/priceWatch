@@ -3,6 +3,7 @@ import { paginated, toSkipTake } from "@pricewatch/shared";
 import type { FastifyInstance } from "fastify";
 import { requireAuth } from "../auth/context.js";
 import {
+  checksQuery,
   createProductBody,
   historyQuery,
   listProductsQuery,
@@ -11,6 +12,12 @@ import {
   updateProductBody,
   uuidParam,
 } from "../schemas/index.js";
+import {
+  listChecks,
+  requestAllChecks,
+  requestProductCheck,
+  type CheckQueue,
+} from "../services/checks.js";
 import {
   createProduct,
   deactivateProduct,
@@ -24,9 +31,9 @@ import {
 
 export async function productRoutes(
   app: FastifyInstance,
-  opts: { prisma: PrismaClient },
+  opts: { prisma: PrismaClient; checkQueue?: CheckQueue },
 ): Promise<void> {
-  const { prisma } = opts;
+  const { prisma, checkQueue } = opts;
 
   app.post("/api/products", async (request, reply) => {
     const body = createProductBody.parse(request.body);
@@ -83,6 +90,32 @@ export async function productRoutes(
       ...q,
       ...toSkipTake(q),
     });
+    return paginated(rows, total, q);
+  });
+
+  /** "Controleer nu": queue a manual price check (deduplicated per minute). */
+  app.post("/api/products/:id/check", async (request, reply) => {
+    const { id } = uuidParam.parse(request.params);
+    const result = await requestProductCheck(prisma, checkQueue, requireAuth(request), id);
+    return reply.status(202).send(result);
+  });
+
+  /** Manual price check of every active product of the user. */
+  app.post("/api/checks", async (request, reply) => {
+    const result = await requestAllChecks(prisma, checkQueue, requireAuth(request));
+    return reply.status(202).send(result);
+  });
+
+  /** Price check log of a product (daily and manual), newest first. */
+  app.get("/api/products/:id/checks", async (request) => {
+    const { id } = uuidParam.parse(request.params);
+    const q = checksQuery.parse(request.query);
+    const { rows, total } = await listChecks(
+      prisma,
+      requireAuth(request).userId,
+      id,
+      toSkipTake(q),
+    );
     return paginated(rows, total, q);
   });
 }

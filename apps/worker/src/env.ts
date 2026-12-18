@@ -9,6 +9,13 @@ export const workerEnvSchema = baseEnvSchema
   .extend({
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(3002),
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(2),
+    /** Upper bound of one price check; the per-product lock expires after this. */
+    PRICE_CHECK_LOCK_TTL_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(6 * 3600_000)
+      .default(30 * 60_000),
   })
   .superRefine((env, ctx) => {
     if (env.SEARCH_PROVIDER === "brave" && !env.SEARCH_API_KEY) {

@@ -2,6 +2,7 @@ import { createPrismaClient, type PrismaClient } from "@pricewatch/database";
 import { pino } from "pino";
 import type { FastifyInstance } from "fastify";
 import { buildApp, type RateLimitOptions } from "../../apps/api/src/app.js";
+import type { CheckQueue } from "../../apps/api/src/services/checks.js";
 import { createApiKey, createUser, login } from "../../apps/api/src/services/users.js";
 import { DATABASE_URL } from "./setup.js";
 
@@ -35,6 +36,7 @@ const TABLES = [
   "users",
   "system_settings",
   "outbox_events",
+  "price_checks",
 ];
 
 export async function resetDatabase(): Promise<void> {
@@ -44,13 +46,14 @@ export async function resetDatabase(): Promise<void> {
 }
 
 export async function makeApp(
-  opts: { rateLimit?: RateLimitOptions | false } = {},
+  opts: { rateLimit?: RateLimitOptions | false; checkQueue?: CheckQueue } = {},
 ): Promise<FastifyInstance> {
   return buildApp({
     logger: pino({ level: "silent" }),
     checks: {},
     prisma,
     rateLimit: opts.rateLimit ?? false,
+    ...(opts.checkQueue ? { checkQueue: opts.checkQueue } : {}),
   });
 }
 

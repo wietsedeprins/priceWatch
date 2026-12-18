@@ -51,6 +51,11 @@ enum CheckFrequency {
   MANUAL
 }
 
+enum CheckTrigger {
+  DAILY
+  MANUAL
+}
+
 enum SearchStatus {
   PENDING
   RUNNING
@@ -215,6 +220,7 @@ model TrackedProduct {
   priceRules PriceRule[]
   searchRuns SearchRun[]
   alerts     Alert[]
+  checks     PriceCheck[]
 
   @@unique([userId, productId])
   @@index([userId, active])
@@ -313,6 +319,9 @@ model PriceObservation {
   sourceUrl        String?
   extractionMethod SourceType?
   observedAt       DateTime     @default(now()) @db.Timestamptz(3)
+  /// May this observation trigger an alert: verified match, known shipping, EUR, in stock,
+  /// VAT included and deliverable to Belgium (decided when stored, see price-engine).
+  alertEligible    Boolean      @default(false)
   offer            ProductOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
   searchRun        SearchRun?   @relation(fields: [searchRunId], references: [id], onDelete: SetNull)
 
@@ -345,6 +354,7 @@ model SearchRun {
   sourceId         String?            @db.Uuid
   /// Idempotency key: "<job id>:<country>:<provider>". A retried job reuses its runs.
   runKey           String?            @unique
+  priceCheckId     String?            @db.Uuid
   status           SearchStatus       @default(PENDING)
   query            String
   country          Country
@@ -356,10 +366,12 @@ model SearchRun {
   createdAt        DateTime           @default(now()) @db.Timestamptz(3)
   trackedProduct   TrackedProduct     @relation(fields: [trackedProductId], references: [id], onDelete: Cascade)
   source           SearchSource?      @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  priceCheck       PriceCheck?        @relation(fields: [priceCheckId], references: [id], onDelete: SetNull)
   results          SearchResult[]
   observations     PriceObservation[]
 
   @@index([trackedProductId, createdAt])
+  @@index([priceCheckId])
   @@map("search_runs")
 }
 
@@ -377,6 +389,35 @@ model SearchResult {
 
   @@index([searchRunId, accepted])
   @@map("search_results")
+}
+
+/// One price check of a tracked product (daily or manual). `checkKey` is the queue job id:
+/// a retried or duplicated job reuses the same check, so results and alerts are stored once.
+model PriceCheck {
+  id                String         @id @default(uuid()) @db.Uuid
+  trackedProductId  String         @db.Uuid
+  checkKey          String         @unique
+  trigger           CheckTrigger
+  status            SearchStatus   @default(RUNNING)
+  attempts          Int            @default(1)
+  offersFound       Int            @default(0)
+  offersEligible    Int            @default(0)
+  bestOfferId       String?        @db.Uuid
+  bestTotalPrice    Decimal?       @db.Decimal(12, 2)
+  previousBestPrice Decimal?       @db.Decimal(12, 2)
+  historicalLow     Decimal?       @db.Decimal(12, 2)
+  changePercent     Decimal?       @db.Decimal(10, 2)
+  alertsCreated     Int            @default(0)
+  errorMessage      String?
+  startedAt         DateTime       @default(now()) @db.Timestamptz(3)
+  finishedAt        DateTime?      @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  trackedProduct    TrackedProduct @relation(fields: [trackedProductId], references: [id], onDelete: Cascade)
+  searchRuns        SearchRun[]
+
+  @@index([trackedProductId, createdAt])
+  @@index([status, startedAt])
+  @@map("price_checks")
 }
 
 // ---------------------------------------------------------------- alerts

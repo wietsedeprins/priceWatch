@@ -50,3 +50,9 @@ export class LimitExceededError extends AppError {
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message = "Dienst tijdelijk niet beschikbaar") {
+    super(message, 503, "SERVICE_UNAVAILABLE");
+  }
+}

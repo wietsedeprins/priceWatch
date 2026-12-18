@@ -135,6 +135,8 @@ export const historyQuery = paginationQuerySchema.extend({
   to: z.iso.datetime({ offset: true }).optional(),
 });
 
+export const checksQuery = paginationQuerySchema;
+
 export const offersQuery = paginationQuerySchema.extend({
   country: countrySchema.optional(),
   inStock: queryBoolean.optional(),

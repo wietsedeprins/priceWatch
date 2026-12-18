@@ -42,18 +42,33 @@ MCP-server roepen de API aan via het interne Docker-netwerk). Geïmplementeerd i
 | DELETE  | `/api/api-keys/:id`           | admin | Sleutel intrekken (204)                                                      |
 | POST    | `/api/products`               | write | Product toevoegen (zie hieronder) → 201                                      |
 | GET     | `/api/products`               | read  | Lijst; filters `active`, `q`, `country`                                      |
-| GET     | `/api/products/:id`           | read  | Detail + `bestOffer` en `offerCount` in gekozen landen                       |
+| GET     | `/api/products/:id`           | read  | Detail + `bestOffer`, `offerCount` en `priceStats` (zie hieronder)           |
 | PATCH   | `/api/products/:id`           | write | Productgegevens en/of volginstellingen wijzigen                              |
 | DELETE  | `/api/products/:id`           | write | Deactiveren (soft delete, idempotent); historiek blijft                      |
 | POST    | `/api/products/:id/threshold` | write | Prijsregel instellen (upsert per type)                                       |
 | GET     | `/api/products/:id/history`   | read  | Prijswaarnemingen; filters `country`, `offerId`, `from`, `to`                |
 | GET     | `/api/products/:id/offers`    | read  | Aanbiedingen, goedkoopste eerst; `country`, `inStock`, `active`, `condition` |
+| POST    | `/api/products/:id/check`     | write | "Controleer nu": handmatige prijscontrole in de wachtrij → 202               |
+| POST    | `/api/checks`                 | write | Handmatige controle van alle actieve producten → 202                         |
+| GET     | `/api/products/:id/checks`    | read  | Controlelogboek (dagelijks en handmatig), nieuwste eerst                     |
 | GET     | `/api/alerts`                 | read  | Alerts; filters `status`, `productId`                                        |
 | GET     | `/api/settings`               | read  | Instellingen + `productLimit` en `activeProducts`                            |
 | PATCH   | `/api/settings`               | write | `timezone`, `locale`, `currency` (EUR), `dailyCheckTime`, `name`             |
 
 `:id` van een product is de id van het **gevolgde product** (per gebruiker); `productId` in de
 response is het gedeelde catalogusproduct.
+
+### Prijscontroles (Sprint 3)
+
+`POST /api/products/:id/check` antwoordt `202 { productId, jobId, queued }`. Binnen dezelfde minuut
+geeft een herhaald verzoek dezelfde `jobId` met `queued: false` (geen dubbele controle). Een
+inactief product geeft 409, een product van een andere gebruiker 404, en zonder wachtrij (Redis)
+503 `SERVICE_UNAVAILABLE`. De API voert zelf nooit controles uit: de worker doet dat.
+
+`priceStats` in `GET /api/products/:id` (null zolang er geen controle was):
+`bestTotalPrice`, `bestOfferId`, `previousBestPrice`, `changePercent` (met teken, bv. `"-8.33"`),
+`lowestEver`, `lastCheckedAt`, `lastCheckStatus`, `lastCheckStartedAt`. Alleen alert-geschikte
+prijzen (geverifieerd, gekende verzendkosten) tellen mee.
 
 ### Product toevoegen
 
