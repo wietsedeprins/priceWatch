@@ -45,6 +45,27 @@ met `claude mcp list` en `/mcp`. In Sprint 0 bestaat alleen `get_system_status`
 Push activeren (vanaf Sprint 4): dashboard via HTTPS (localhost is uitzondering) → Instellingen
 → Notificaties → Push activeren → testmelding. Op iPhone/iPad moet de PWA op het beginscherm staan.
 
+## Discovery configureren (Sprint 2)
+
+Zonder zoek-API (`SEARCH_PROVIDER` leeg = `none`) controleert de worker gekende
+aanbiedingspagina's en geconfigureerde feeds. Lokaal testen zonder netwerk: `SEARCH_PROVIDER=mock`
+(geweigerd in productie). Nieuwe webshops ontdekken: `SEARCH_PROVIDER=brave` met een eigen
+`SEARCH_API_KEY` (Brave Search API) in `.env`. Zet in `DISCOVERY_USER_AGENT` een contact-URL.
+
+```bash
+# Discovery voor één gevolgd product (zonder opslag: --dry-run)
+pnpm --filter @pricewatch/worker cli discover <trackedProductId> --dry-run
+# Officiële productfeed (HTTPS, Google-Merchant-formaat) + optionele verzendkosten naar BE
+pnpm --filter @pricewatch/worker cli feed:add <naam> <https-url> "<retailer>" BE 4.95 50.00
+pnpm --filter @pricewatch/worker cli feed:list
+# Verzendvoorwaarden naar België voor een retailerdomein (kost, gratis vanaf)
+pnpm --filter @pricewatch/worker cli shipping:set coolblue.be 0.00
+```
+
+In Docker: `docker compose exec worker node dist/cli.js <commando>`. Playwright zit niet in de
+standaard worker-image; `DISCOVERY_PLAYWRIGHT_ENABLED=true` vereist een image met Chromium
+(gepland in Sprint 6). Zonder Playwright worden JavaScript-only pagina's overgeslagen en gelogd.
+
 ## Productie (Europese VPS)
 
 | Onderdeel          | Specificatie                   |

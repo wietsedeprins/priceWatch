@@ -1,3 +1,4 @@
+import { createDiscovery } from "@pricewatch/discovery";
 import { checkDatabase, createPrismaClient } from "@pricewatch/database";
 import {
   checkRedis,
@@ -8,6 +9,11 @@ import {
   startHealthServer,
 } from "@pricewatch/shared";
 import { Worker } from "bullmq";
+import {
+  loadFeedSources,
+  loadShippingProfiles,
+  runDiscoveryForTrackedProduct,
+} from "./discovery/run-discovery.js";
 import { loadWorkerEnv } from "./env.js";
 import { createPriceCheckProcessor } from "./processor.js";
 
@@ -18,7 +24,34 @@ const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL, poolMax: 5 })
 const connection = createRedisConnection(env.REDIS_URL);
 connection.on("error", (err) => logger.warn({ err: err.message }, "Redis connection error"));
 
-const worker = new Worker(QUEUE_NAMES.priceCheck, createPriceCheckProcessor(logger), {
+logger.info(
+  { searchProvider: env.SEARCH_PROVIDER, playwright: env.DISCOVERY_PLAYWRIGHT_ENABLED },
+  "Discovery configuration",
+);
+
+/** Discovery is configured per job so feed/shipping changes in the database apply immediately. */
+async function discover(trackedProductId: string, jobKey: string) {
+  const runtime = createDiscovery({
+    env,
+    redis: connection,
+    feeds: await loadFeedSources(prisma, logger),
+    shippingProfiles: await loadShippingProfiles(prisma, logger),
+    logger,
+  });
+  try {
+    return await runDiscoveryForTrackedProduct({
+      prisma,
+      discovery: runtime.service,
+      logger,
+      trackedProductId,
+      jobKey,
+    });
+  } finally {
+    await runtime.close();
+  }
+}
+
+const worker = new Worker(QUEUE_NAMES.priceCheck, createPriceCheckProcessor(logger, { discover }), {
   connection,
   concurrency: env.WORKER_CONCURRENCY,
 });

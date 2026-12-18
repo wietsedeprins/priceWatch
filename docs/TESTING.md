@@ -15,6 +15,10 @@
 
 - Sprint 1: CRUD, permissies, integriteit, productlimiet (25).
 - Sprint 2: alle landen, verkeerde varianten, fouten en time-outs, onbekende verzending.
+  Geïmplementeerd in `packages/discovery/tests/` (unit, nep-web via geïnjecteerde `fetch`,
+  geen betaalde API's) en `tests/integration/discovery.test.ts` (opslag, idempotentie,
+  CHECK-constraints, Redis-rate-limit). `tests/integration/playwright-renderer.test.ts` draait
+  echte Chromium wanneer Playwright geïnstalleerd is (anders overgeslagen).
 - Sprint 3: drempel wel/niet gekruist, onbekende verzending, prijsstijging, nieuw laagterecord,
   worker-herstart, dubbele uitvoering, zomer-/wintertijd (DST).
 - Sprint 4: mock SMTP, gemockte push, retries zonder duplicaten, ongeldige subscriptions.

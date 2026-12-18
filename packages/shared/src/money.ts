@@ -41,3 +41,31 @@ export const percentageSchema = moneySchema.refine(
   (v) => v !== "0.00" && Number(v.replace(".", "")) <= 10000,
   { message: "Percentage moet tussen 0 en 100 liggen" },
 );
+
+/**
+ * Exact money arithmetic on normalised two-decimal strings, via integer cents (BigInt).
+ * Never use floating point for prices.
+ */
+export function moneyToCents(amount: string): bigint {
+  const normalized = normalizeMoney(amount);
+  if (normalized === null) throw new RangeError(`Invalid money amount: ${amount}`);
+  return BigInt(normalized.replace(".", ""));
+}
+
+export function centsToMoney(cents: bigint): string {
+  if (cents < 0n) throw new RangeError("Negative money amount");
+  const s = cents.toString().padStart(3, "0");
+  return `${s.slice(0, -2)}.${s.slice(-2)}`;
+}
+
+/** Sum of money amounts, e.g. addMoney("199.99", "4.95") === "204.94". */
+export function addMoney(...amounts: string[]): string {
+  return centsToMoney(amounts.reduce((acc, a) => acc + moneyToCents(a), 0n));
+}
+
+/** -1, 0 or 1, like a comparator. */
+export function compareMoney(a: string, b: string): -1 | 0 | 1 {
+  const ca = moneyToCents(a);
+  const cb = moneyToCents(b);
+  return ca < cb ? -1 : ca > cb ? 1 : 0;
+}
