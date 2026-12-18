@@ -170,6 +170,15 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
   `pg_advisory_xact_lock`. Only `alertEligible` observations count (verified, known shipping).
   Daily schedulers: `daily-check_<userId>` with the user's `tz`; DST tests use `getNextMillis`.
   Worker CLI also: `check`, `schedulers:list`, `schedulers:sync`.
+- Notifications (Sprint 4): `@pricewatch/notifications` is database-free (templates, senders,
+  memory senders for tests); the notification-worker (`apps/notification-worker/src/deliver.ts`)
+  writes one `notification_logs` row per delivery with a unique `deliveryKey`, claims it before
+  sending and never resends `SENT`. Outbox event types live in `OUTBOX_EVENTS` (shared). Only the
+  notification-worker reads `VAPID_PRIVATE_KEY`/SMTP secrets. Push endpoints must match the
+  push-service allowlist. The browser never calls the API directly: Next.js route handlers (BFF)
+  use the httpOnly `pw_session` cookie and `rejectCrossSite()` (Origin + JSON); the API rejects
+  cross-site Origins on mutations. Tests use `MemoryEmailSender`/`MemoryPushSender` or the
+  `smtp-server` mock; never real SMTP or push services.
 - Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
   `init: true`, healthchecks, resource limits. Only Caddy publishes ports.
 
@@ -181,7 +190,7 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
 | 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Done        |
 | 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Done        |
 | 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Done        |
-| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Not started |
+| 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Done        |
 | 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Not started |
 | 6 - Production          | Security, backups, monitoring, VPS, E2E tests                      | Not started |
 

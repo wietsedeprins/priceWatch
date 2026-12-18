@@ -85,6 +85,13 @@ enum NotificationType {
   WEB_PUSH
 }
 
+enum NotificationKind {
+  PRICE_ALERT
+  DAILY_REPORT
+  SYSTEM_ERROR
+  TEST
+}
+
 enum NotificationStatus {
   PENDING
   SENT
@@ -128,6 +135,8 @@ model UserSettings {
   locale         String   @default("nl-BE")
   currency       String   @default("EUR")
   dailyCheckTime String   @default("07:00")
+  /// Daily e-mail summary after the daily check (opt-in).
+  dailyReport    Boolean  @default(false)
   productLimit   Int      @default(25)
   updatedAt      DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -472,36 +481,52 @@ model NotificationChannel {
   @@map("notification_channels")
 }
 
+/// Browser push subscriptions (Web Push / VAPID). Invalid ones (404/410) are deleted.
 model PushSubscription {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  endpoint  String    @unique
-  p256dh    String
-  auth      String
-  expiresAt DateTime? @db.Timestamptz(3)
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String            @id @default(uuid()) @db.Uuid
+  userId        String            @db.Uuid
+  endpoint      String            @unique
+  p256dh        String
+  auth          String
+  userAgent     String?
+  expiresAt     DateTime?         @db.Timestamptz(3)
+  active        Boolean           @default(true)
+  failureCount  Int               @default(0)
+  lastSuccessAt DateTime?         @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs          NotificationLog[]
 
   @@index([userId])
   @@map("push_subscriptions")
 }
 
-/// One delivery per alert per channel (unique) so retries never send twice.
+/// One row per delivery (notification x channel x push device). `deliveryKey` is the
+/// idempotency key: a retried or duplicated job never sends the same delivery twice.
 model NotificationLog {
-  id           String              @id @default(uuid()) @db.Uuid
-  alertId      String              @db.Uuid
-  channelId    String              @db.Uuid
-  status       NotificationStatus  @default(PENDING)
-  attempts     Int                 @default(0)
-  providerId   String?
-  errorMessage String?
-  sentAt       DateTime?           @db.Timestamptz(3)
-  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
-  alert        Alert               @relation(fields: [alertId], references: [id], onDelete: Cascade)
-  channel      NotificationChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  id                 String              @id @default(uuid()) @db.Uuid
+  deliveryKey        String              @unique
+  kind               NotificationKind    @default(PRICE_ALERT)
+  alertId            String?             @db.Uuid
+  outboxEventId      String?             @db.Uuid
+  channelId          String              @db.Uuid
+  pushSubscriptionId String?             @db.Uuid
+  status             NotificationStatus  @default(PENDING)
+  attempts           Int                 @default(0)
+  providerId         String?
+  errorMessage       String?
+  /// Set while a worker is sending (claim); cleared afterwards. Stale claims expire.
+  claimedAt          DateTime?           @db.Timestamptz(3)
+  lastAttemptAt      DateTime?           @db.Timestamptz(3)
+  sentAt             DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  alert              Alert?              @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  channel            NotificationChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  pushSubscription   PushSubscription?   @relation(fields: [pushSubscriptionId], references: [id], onDelete: SetNull)
 
-  @@unique([alertId, channelId])
+  @@index([alertId])
+  @@index([channelId, createdAt])
   @@map("notification_logs")
 }
 
@@ -532,6 +557,8 @@ model SystemSetting {
 
 model OutboxEvent {
   id          String    @id @default(uuid()) @db.Uuid
+  /// Optional idempotency key for events not tied to an alert (daily report, errors, tests).
+  dedupeKey   String?   @unique
   eventType   String
   aggregateId String    @db.Uuid
   payload     Json

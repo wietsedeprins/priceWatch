@@ -159,7 +159,7 @@ describe("database constraints", () => {
     ).rejects.toThrow();
   });
 
-  it("make notification deliveries unique per alert and channel", async () => {
+  it("make notification deliveries unique per delivery key", async () => {
     const user = await makeUserRow();
     const product = await makeProductRow();
     const tracked = await prisma.trackedProduct.create({
@@ -176,9 +176,23 @@ describe("database constraints", () => {
     const channel = await prisma.notificationChannel.create({
       data: { userId: user.id, type: "EMAIL", destination: "a@example.test" },
     });
-    await prisma.notificationLog.create({ data: { alertId: alert.id, channelId: channel.id } });
+    const delivery = {
+      alertId: alert.id,
+      channelId: channel.id,
+      deliveryKey: `alert_${alert.id}_x`,
+    };
+    await prisma.notificationLog.create({ data: delivery });
+    await expect(prisma.notificationLog.create({ data: delivery })).rejects.toThrow();
+    // A sent delivery needs a send time; a price-alert delivery needs its alert.
     await expect(
-      prisma.notificationLog.create({ data: { alertId: alert.id, channelId: channel.id } }),
+      prisma.notificationLog.create({
+        data: { ...delivery, deliveryKey: "k-sent", status: "SENT" },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.notificationLog.create({
+        data: { channelId: channel.id, deliveryKey: "k-orphan", kind: "PRICE_ALERT" },
+      }),
     ).rejects.toThrow();
     await expect(
       prisma.alert.create({

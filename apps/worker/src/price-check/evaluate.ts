@@ -6,12 +6,12 @@ import {
   type PriceStats,
   type RuleConfig,
 } from "@pricewatch/price-engine";
-import type { Logger } from "@pricewatch/shared";
+import { OUTBOX_EVENTS, type Logger } from "@pricewatch/shared";
 
 type Tx = Prisma.TransactionClient;
 
-/** Outbox event type consumed by the notification worker (Sprint 4). */
-export const ALERT_CREATED_EVENT = "alert.created";
+/** Outbox event type consumed by the notification worker. */
+export const ALERT_CREATED_EVENT = OUTBOX_EVENTS.alertCreated;
 
 export type CheckOutcome = "COMPLETED" | "PARTIAL" | "FAILED";
 

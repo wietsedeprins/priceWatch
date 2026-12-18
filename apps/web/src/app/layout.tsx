@@ -5,6 +5,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "PriceWatch",
   description: "Prijsmonitoring voor België, Nederland, Duitsland en Frankrijk",
+  appleWebApp: { capable: true, title: "PriceWatch", statusBarStyle: "black-translucent" },
+  icons: {
+    icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
+  },
 };
 
 export const viewport: Viewport = {

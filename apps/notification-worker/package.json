@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@pricewatch/database": "workspace:*",
+    "@pricewatch/notifications": "workspace:*",
     "@pricewatch/shared": "workspace:*",
     "bullmq": "6.7.15",
     "zod": "4.6.7"

@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from "@pricewatch/database";
-import type { CheckTrigger, Logger } from "@pricewatch/shared";
+import { OUTBOX_EVENTS, type CheckTrigger, type Logger } from "@pricewatch/shared";
 import type { DiscoveryJobResult } from "../discovery/run-discovery.js";
 import { evaluatePriceCheck, type EvaluationSummary } from "./evaluate.js";
 
@@ -104,14 +104,61 @@ async function upsertCheck(
   }
 }
 
-/** Mark a check as failed after its last attempt (worker `failed` event). */
+/**
+ * After the last attempt of a check failed (worker `failed` event): mark the check FAILED
+ * and, in the same transaction, queue a system-error notification for the product's user.
+ * The outbox dedupe key makes this safe to call more than once.
+ */
 export async function markCheckFailed(
   prisma: PrismaClient,
-  checkKey: string,
-  message: string,
+  params: { checkKey: string; trackedProductId: string; message: string; now?: Date },
 ): Promise<void> {
-  await prisma.priceCheck.updateMany({
-    where: { checkKey, status: "RUNNING" },
-    data: { status: "FAILED", finishedAt: new Date(), errorMessage: message.slice(0, 2000) },
+  const now = params.now ?? new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.priceCheck.updateMany({
+      where: { checkKey: params.checkKey, status: "RUNNING" },
+      data: { status: "FAILED", finishedAt: now, errorMessage: params.message.slice(0, 2000) },
+    });
+    const tracked = await tx.trackedProduct.findUnique({
+      where: { id: params.trackedProductId },
+      select: { userId: true, product: { select: { name: true } } },
+    });
+    if (!tracked) return;
+    await tx.outboxEvent.createMany({
+      data: [
+        {
+          eventType: OUTBOX_EVENTS.systemError,
+          aggregateId: params.trackedProductId,
+          dedupeKey: `error_check_${params.checkKey}`,
+          payload: {
+            userId: tracked.userId,
+            title: "Prijscontrole mislukt",
+            // No stack traces or internals in notifications: a short, safe description.
+            detail: `De prijscontrole van "${tracked.product.name}" is na meerdere pogingen mislukt. De volgende controle probeert het opnieuw.`,
+            occurredAt: now.toISOString(),
+          },
+        },
+      ],
+      skipDuplicates: true,
+    });
   });
+}
+
+/** Queue the daily e-mail report of a user (idempotent per user and day). */
+export async function queueDailyReport(
+  prisma: PrismaClient,
+  params: { userId: string; checkDate: string },
+): Promise<{ queued: boolean }> {
+  const result = await prisma.outboxEvent.createMany({
+    data: [
+      {
+        eventType: OUTBOX_EVENTS.dailyReport,
+        aggregateId: params.userId,
+        dedupeKey: `report_${params.userId}_${params.checkDate}`,
+        payload: { userId: params.userId, date: params.checkDate },
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return { queued: result.count === 1 };
 }
