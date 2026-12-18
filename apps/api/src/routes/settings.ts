@@ -18,6 +18,7 @@ async function loadSettings(prisma: Pick<PrismaClient, "user" | "trackedProduct"
     locale: s?.locale ?? "nl-BE",
     currency: s?.currency ?? "EUR",
     dailyCheckTime: s?.dailyCheckTime ?? "07:00",
+    dailyReport: s?.dailyReport ?? false,
     productLimit: s?.productLimit ?? DEFAULT_PRODUCT_LIMIT,
     activeProducts,
   };

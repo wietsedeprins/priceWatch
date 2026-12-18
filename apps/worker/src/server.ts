@@ -16,7 +16,7 @@ import {
   runDiscoveryForTrackedProduct,
 } from "./discovery/run-discovery.js";
 import { loadWorkerEnv } from "./env.js";
-import { markCheckFailed, runPriceCheck } from "./price-check/check.js";
+import { markCheckFailed, queueDailyReport, runPriceCheck } from "./price-check/check.js";
 import { startOutboxRelay } from "./price-check/outbox.js";
 import {
   enqueueDailyChecks,
@@ -70,6 +70,7 @@ const processor = createPriceCheckProcessor(logger, {
   enqueueDailyChecks: (userId, scheduledAt) =>
     enqueueDailyChecks(prisma, priceCheckQueue, logger, { userId, scheduledAt }),
   syncSchedulers: () => syncDailySchedulers(prisma, priceCheckQueue, logger),
+  queueDailyReport: (userId, checkDate) => queueDailyReport(prisma, { userId, checkDate }),
   lock: { redis: connection, ttlMs: env.PRICE_CHECK_LOCK_TTL_MS },
 });
 
@@ -88,9 +89,16 @@ worker.on("failed", (job, err) => {
     "Job failed",
   );
   const finalAttempt = job && job.attemptsMade >= (job.opts.attempts ?? 1);
-  if (finalAttempt && job.name === PRICE_CHECK_JOBS.checkProduct && job.id) {
-    markCheckFailed(prisma, job.id, err.message).catch((e) =>
-      logger.error({ err: e, jobId: job.id }, "Could not mark price check as failed"),
+  const trackedProductId = (job?.data as { trackedProductId?: unknown } | undefined)
+    ?.trackedProductId;
+  if (
+    finalAttempt &&
+    job.name === PRICE_CHECK_JOBS.checkProduct &&
+    job.id &&
+    typeof trackedProductId === "string"
+  ) {
+    markCheckFailed(prisma, { checkKey: job.id, trackedProductId, message: err.message }).catch(
+      (e) => logger.error({ err: e, jobId: job.id }, "Could not mark price check as failed"),
     );
   }
 });

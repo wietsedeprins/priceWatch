@@ -29,6 +29,15 @@
   gelijktijdige en herhaalde uitvoering, crash na opslag, BullMQ-retry, scheduler-sync,
   dagelijkse fan-out, outbox-relay, API "Controleer nu").
 - Sprint 4: mock SMTP, gemockte push, retries zonder duplicaten, ongeldige subscriptions.
+  Geïmplementeerd in `packages/notifications/tests/` (sjablonen, escaping, minimale payloads,
+  SMTP-/pushfoutclassificatie, endpoint-allowlist), `apps/notification-worker/src/processor.test.ts`,
+  `apps/web` (CSRF-helper; `public/sw.js` geëvalueerd met een nep-`self`: payload, klik,
+  geen externe URL's) en `tests/integration/notifications.test.ts` (echte PostgreSQL/Redis/BullMQ,
+  mock-SMTP-server via `smtp-server` + `mailparser`, `MemoryPushSender`: levering per kanaal en
+  toestel, herhaalde en gelijktijdige levering zonder duplicaten, retry en laatste poging,
+  410-opruiming, permanente 550, verlopen claim, uitgeschakelde kanalen, ontbrekende configuratie,
+  dagrapport, systeemfout, API: kanalen, toestellen, SSRF, eigenaarschap, CSRF, testmelding,
+  logboek, end-to-end via BullMQ).
 - Sprint 5: elke MCP-tool, ongeautoriseerde requests, CRUD, grafieken, HTTP-transport.
 - Sprint 6: worker-herstart, queue-herstel, notificatieretries, outbox-herstel, provider-uitval,
   database-uitval, ongeldige retailer-responses, productie-Docker-build, back-up + restore.

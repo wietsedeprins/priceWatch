@@ -1,5 +1,6 @@
 import {
   checkProductJobSchema,
+  dailyReportJobSchema,
   dailyRunJobSchema,
   PRICE_CHECK_JOBS,
   type CheckTrigger,
@@ -13,7 +14,8 @@ import { acquireCheckLock, releaseCheckLock, type LockRedis } from "./price-chec
 export type PriceCheckResult =
   | PriceCheckRunResult
   | { status: "fanned-out"; checkDate: string | null; enqueued: number }
-  | { status: "synced"; upserted: number; unchanged: number; removed: number };
+  | { status: "synced"; upserted: number; unchanged: number; removed: number }
+  | { status: "report-queued"; queued: boolean };
 
 export interface PriceCheckDeps {
   /** Discovery, persistence and alert evaluation for one tracked product. */
@@ -28,6 +30,8 @@ export interface PriceCheckDeps {
     scheduledAt: Date,
   ) => Promise<{ checkDate: string | null; enqueued: number }>;
   syncSchedulers: () => Promise<{ upserted: number; unchanged: number; removed: number }>;
+  /** Writes the daily-report outbox event (the notification worker renders and sends it). */
+  queueDailyReport?: (userId: string, checkDate: string) => Promise<{ queued: boolean }>;
   /** Per-product lock (Redis). Without it checks are not serialised (unit tests). */
   lock?: { redis: LockRedis; ttlMs: number };
 }
@@ -67,6 +71,14 @@ export function createPriceCheckProcessor(logger: Logger, deps: PriceCheckDeps) 
         const at = scheduledAt(job);
         logger.info({ jobId: job.id, userId: data.userId, scheduledAt: at }, "Daily run started");
         return { status: "fanned-out", ...(await deps.enqueueDailyChecks(data.userId, at)) };
+      }
+      case PRICE_CHECK_JOBS.dailyReport: {
+        const data = parse(dailyReportJobSchema, job);
+        if (!deps.queueDailyReport) return { status: "report-queued", queued: false };
+        return {
+          status: "report-queued",
+          ...(await deps.queueDailyReport(data.userId, data.checkDate)),
+        };
       }
       case PRICE_CHECK_JOBS.syncSchedulers:
         return { status: "synced", ...(await deps.syncSchedulers()) };

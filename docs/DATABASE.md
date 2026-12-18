@@ -131,14 +131,28 @@ controle, historisch laagste (vóór deze controle), procentuele wijziging en aa
 Waarnemingen van vóór Sprint 3 hebben `alertEligible = false` en tellen niet als historiek.
 `alerts.dedupeKey` is een SHA-256 (zie ARCHITECTURE.md, Sprint 3).
 
+### Meldingen (Sprint 4)
+
+- `notification_logs`: één rij per levering met unieke `deliveryKey`
+  (`alert_<alertId>_<kanaal>[_<toestel>]` of `evt_<outboxId>_<kanaal>[_<toestel>]`), `kind`
+  (`PRICE_ALERT`, `DAILY_REPORT`, `SYSTEM_ERROR`, `TEST`), optioneel `alertId`, `outboxEventId`
+  en `pushSubscriptionId`, `claimedAt` (claim tijdens verzending), `attempts`, `lastAttemptAt`,
+  `sentAt`, `errorMessage`. CHECKs: `attempts >= 0`, `SENT` vereist `sentAt`, een
+  `PRICE_ALERT` in `PENDING` vereist een `alertId`.
+- `push_subscriptions`: `userAgent`, `failureCount` (>= 0), `lastSuccessAt`, `updatedAt`.
+- `outbox_events.dedupeKey` (uniek, optioneel): dagrapport `report_<user>_<datum>`, systeemfout
+  `error_check_<checkKey>`, testmelding per gebruiker per minuut.
+- `user_settings.dailyReport` (standaard uit).
+
 ### Migraties
 
-| Migratie                              | Inhoud                                                      |
-| ------------------------------------- | ----------------------------------------------------------- |
-| `20261217175403_init`                 | `system_settings` (Sprint 0)                                |
-| `20261217223159_full_data_model`      | Volledig datamodel, constraints, limiet-trigger (Sprint 1)  |
-| `20261218071500_discovery_provenance` | Herkomst en prijsintegriteit van discovery (Sprint 2)       |
-| `20261218090000_price_engine`         | Prijscontroles, alert-geschiktheid, outbox-index (Sprint 3) |
+| Migratie                              | Inhoud                                                        |
+| ------------------------------------- | ------------------------------------------------------------- |
+| `20261217175403_init`                 | `system_settings` (Sprint 0)                                  |
+| `20261217223159_full_data_model`      | Volledig datamodel, constraints, limiet-trigger (Sprint 1)    |
+| `20261218071500_discovery_provenance` | Herkomst en prijsintegriteit van discovery (Sprint 2)         |
+| `20261218090000_price_engine`         | Prijscontroles, alert-geschiktheid, outbox-index (Sprint 3)   |
+| `20261218120000_notifications`        | Leveringssleutels, meldingssoorten, push-onderhoud (Sprint 4) |
 
 Lokaal: `pnpm db:migrate`. Productie: `docker compose --profile migrate run --rm migrate`.
 De integratietests maken telkens een verse database `<db>_test` aan, passen alle migraties toe

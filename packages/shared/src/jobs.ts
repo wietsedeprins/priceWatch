@@ -15,6 +15,8 @@ export const PRICE_CHECK_JOBS = {
   checkProduct: "check-product",
   /** Keeps the per-user Job Schedulers in line with user settings. */
   syncSchedulers: "sync-schedulers",
+  /** Daily e-mail report of one user (queued by the daily run, delayed). */
+  dailyReport: "daily-report",
 } as const;
 export type PriceCheckJobName = (typeof PRICE_CHECK_JOBS)[keyof typeof PRICE_CHECK_JOBS];
 
@@ -92,3 +94,20 @@ export function localDate(instant: Date, timeZone: string): string {
 /** Payload of a notification job: the outbox event to deliver (Sprint 4 sends it). */
 export const notificationJobSchema = z.object({ outboxEventId: z.uuid() });
 export type NotificationJobPayload = z.infer<typeof notificationJobSchema>;
+
+export const dailyReportJobSchema = z.object({ userId: z.uuid(), checkDate: z.iso.date() });
+export type DailyReportJobData = z.infer<typeof dailyReportJobSchema>;
+/** One daily report per user per local day. */
+export const dailyReportJobId = (userId: string, checkDate: string) =>
+  `report_${userId}_${checkDate.replaceAll("-", "")}`;
+/** The report is sent this long after the daily run, when the checks are done. */
+export const DAILY_REPORT_DELAY_MS = 90 * 60_000;
+
+/** Outbox event types (written in the same transaction as the change they announce). */
+export const OUTBOX_EVENTS = {
+  alertCreated: "alert.created",
+  dailyReport: "report.daily",
+  systemError: "system.error",
+  test: "notification.test",
+} as const;
+export type OutboxEventType = (typeof OUTBOX_EVENTS)[keyof typeof OUTBOX_EVENTS];

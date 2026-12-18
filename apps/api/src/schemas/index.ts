@@ -176,9 +176,38 @@ export const updateSettingsBody = z
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "Formaat HH:MM" })
       .optional(),
     name: z.string().trim().min(1).max(120).optional(),
+    dailyReport: z.boolean().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "Geen wijzigingen opgegeven" });
+
+// ---------------------------------------------------------------- notifications
+
+export const createChannelBody = z
+  .object({
+    type: z.literal("EMAIL"),
+    destination: z
+      .email({ message: "Ongeldig e-mailadres" })
+      .max(254)
+      .transform((e) => e.toLowerCase()),
+    enabled: z.boolean().default(true),
+  })
+  .strict();
+
+export const updateChannelBody = z.object({ enabled: z.boolean() }).strict();
+
+export const testNotificationBody = z
+  .object({ channelId: z.uuid().optional() })
+  .strict()
+  .default({});
+
+export const notificationLogsQuery = paginationQuerySchema.extend({
+  kind: z.enum(["PRICE_ALERT", "DAILY_REPORT", "SYSTEM_ERROR", "TEST"]).optional(),
+  status: z.enum(["PENDING", "SENT", "FAILED"]).optional(),
+  alertId: z.uuid().optional(),
+});
+
+export const unsubscribeBody = z.object({ endpoint: z.url().max(2000) }).strict();
 
 // ---------------------------------------------------------------- auth
 

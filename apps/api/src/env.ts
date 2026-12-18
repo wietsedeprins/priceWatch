@@ -5,6 +5,7 @@ import {
   loadEnv,
   redisEnvSchema,
 } from "@pricewatch/shared";
+import { pushEnvSchema } from "@pricewatch/notifications";
 import { z } from "zod";
 
 export const apiEnvSchema = baseEnvSchema
@@ -22,6 +23,23 @@ export const apiEnvSchema = baseEnvSchema
       .default(168),
     RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
     RATE_LIMIT_LOGIN_MAX: z.coerce.number().int().min(1).default(10),
+    /** Public app URL: its origin is allowed for browser mutations (CSRF check). */
+    APP_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:3000"),
+    /** Extra allowed origins, comma-separated (e.g. a second domain). */
+    API_ALLOWED_ORIGINS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        v
+          ? v
+              .split(",")
+              .map((o) => o.trim())
+              .filter(Boolean)
+          : [],
+      ),
+    // Only the public VAPID key: the private key is used by the notification worker alone.
+    VAPID_PUBLIC_KEY: pushEnvSchema.shape.VAPID_PUBLIC_KEY,
+    PUSH_ENDPOINT_HOSTS: pushEnvSchema.shape.PUSH_ENDPOINT_HOSTS,
   });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

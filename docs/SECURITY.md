@@ -61,18 +61,31 @@
 - Non-root gebruikers, resource limits, health checks.
 - Migraties als afzonderlijke deploystap.
 
-## Web Push
+## Meldingen en Web Push (Sprint 4)
 
-- VAPID private key blijft uitsluitend op de server.
-- Subscription-endpoints beschermen tegen CSRF en eigenaarschap controleren.
-- Ongeldige subscriptions opruimen; payloads minimaal houden.
+- **VAPID:** de private key staat enkel in `.env` van de notification-worker; de API kent alleen
+  de publieke sleutel en de frontend haalt die op via de BFF. Nooit committen.
+- **CSRF:** sessiecookie `pw_session` is httpOnly + SameSite=Strict (+ Secure bij HTTPS);
+  BFF-mutaties vereisen `Origin` = app en `Content-Type: application/json`. De API weigert
+  mutaties met een vreemde `Origin` of `Sec-Fetch-Site: cross-site`.
+- **Eigenaarschap:** kanalen, toestellen en logboeken worden altijd op `userId` gefilterd;
+  andermans resources geven 404.
+- **SSRF:** push-endpoints enkel via HTTPS naar gekende pushdiensten (allowlist, uitbreidbaar met
+  `PUSH_ENDPOINT_HOSTS`); gecontroleerd bij registratie én opnieuw vóór verzending.
+- **Opruimen:** 404/410 van de pushdienst verwijdert het toestel; na 5 opeenvolgende fouten (of
+  een permanente fout zoals 401/403/413) wordt het toestel gedeactiveerd.
+- **Minimale payloads:** titel, korte tekst, app-relatieve URL, tag en alert-id (max 3000 bytes);
+  geen e-mailadressen, tokens of retailer-URL's. De service worker opent enkel app-relatieve paden.
+- **SMTP:** STARTTLS verplicht (of implicit TLS); onversleuteld enkel voor lokale tests en
+  geweigerd in productie. HTML-sjablonen escapen alle gegevens; links enkel `http(s)`.
+- **Systeemfouten** in meldingen bevatten een generieke tekst, nooit stacktraces of secrets.
 
 ## Checklist vóór productie
 
 - [x] Zoekprovider configureerbaar (zonder API-toegang enkel mockdata lokaal).
 - [x] Eén consistente, gepinde Prisma-versie.
-- [ ] Outbox-events en alertcreatie transactioneel.
-- [ ] Notificatieleveringen met unieke idempotentiesleutels.
+- [x] Outbox-events en alertcreatie transactioneel.
+- [x] Notificatieleveringen met unieke idempotentiesleutels.
 - [ ] API-sleutels en VAPID private key nooit in Git of frontend.
 - [x] Productlimiet in backend en database-/transactielogica afgedwongen.
 - [ ] Tenant-gebonden constraints vóór meerdere klanten worden toegelaten.

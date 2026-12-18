@@ -160,9 +160,33 @@ Voorzie ook een handmatige "Controleer nu"-actie.
   controle. `dedupeKey` = SHA-256 van gebruiker, product, aanbieding, regeltype, prijsniveau (centen)
   en regelparameters; uniek in de database, dus geen dubbele alerts over retries en controles heen.
 - **Outbox-relay** (worker, elke 5 s): `FOR UPDATE SKIP LOCKED`, job-id `outbox_<eventId>` op de
-  queue `notifications`; verzending volgt in Sprint 4.
+  queue `notifications`; verzending door de notification-worker (Sprint 4, hieronder).
 - **Logs**: gestructureerde logs per stap (gestart, discovery, geëvalueerd, alerts, dedupe) en
   het controlelogboek `price_checks` (via `GET /api/products/:id/checks`).
+
+## Meldingen (Sprint 4)
+
+- **`packages/notifications`** (zonder database): Nederlandstalige HTML- en tekstsjablonen
+  (prijsalert, dagrapport, systeemfout, testmelding; responsieve tabel-layout, alles geëscaped),
+  minimale push-payloads, `SmtpEmailSender` (nodemailer, STARTTLS, Message-ID afgeleid van de
+  leveringssleutel) en `WebPushSender` (web-push, VAPID, endpoint-allowlist). Tests gebruiken
+  `MemoryEmailSender`/`MemoryPushSender`.
+- **Outbox-events**: `alert.created` (prijsalert), `report.daily` (opt-in dagrapport: de dagelijkse
+  run plant een vertraagde job `report_<user>_<JJJJMMDD>` 90 min later), `system.error` (laatste
+  mislukte poging van een prijscontrole, in dezelfde transactie als de FAILED-status) en
+  `notification.test`.
+- **Notification-worker** (`deliverOutboxEvent`): per actief kanaal (en per actief toestel bij Web
+  Push) één `notification_logs`-rij met unieke `deliveryKey`. Een levering wordt geclaimd
+  (`claimedAt`, verloopt na 5 min) vóór verzending en daarna als `SENT` of `FAILED` gemarkeerd;
+  al verzonden leveringen worden overgeslagen, dus retries en dubbele jobs sturen niets dubbel.
+  Tijdelijke fouten laten de BullMQ-job opnieuw proberen (5 pogingen, exponentiële backoff);
+  permanente fouten (SMTP 5xx, push 400/401/403/413) niet. 404/410 verwijdert het toestel.
+  De alertstatus wordt `SENT`, `PARTIAL` of `FAILED` met een `alert_events`-rij.
+- **PWA** (`apps/web`): manifest (`/manifest.webmanifest`), iconen, service worker `/sw.js`
+  (push tonen, klik opent/focust de app op een app-relatief pad, `pushsubscriptionchange` laat de
+  pagina opnieuw registreren). Pagina's `/login`, `/meldingen` (push aan/uit per toestel,
+  testmelding, kanalen, leveringslogboek) en `/alerts`. De browser praat met Next.js-route-handlers
+  (BFF) die met het sessietoken uit een httpOnly-cookie naar de interne API doorsturen.
 
 ## Discovery Engine (`packages/discovery`)
 

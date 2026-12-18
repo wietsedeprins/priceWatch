@@ -80,6 +80,38 @@ In Docker: `docker compose exec worker node dist/cli.js <commando>`. Playwright 
 standaard worker-image; `DISCOVERY_PLAYWRIGHT_ENABLED=true` vereist een image met Chromium
 (gepland in Sprint 6). Zonder Playwright worden JavaScript-only pagina's overgeslagen en gelogd.
 
+## Meldingen configureren (Sprint 4)
+
+In `.env` (alleen de notification-worker gebruikt SMTP-gegevens en de VAPID private key):
+
+```bash
+SMTP_HOST=smtp.jouwprovider.be
+SMTP_PORT=587            # STARTTLS (verplicht); of 465 met SMTP_SECURE=true
+SMTP_USER=...
+SMTP_PASSWORD=...
+SMTP_FROM="PriceWatch <alerts@jouwdomein.be>"
+```
+
+VAPID-sleutels eenmalig genereren en bewaren (wisselen maakt alle bestaande toestellen ongeldig):
+
+```bash
+npx web-push generate-vapid-keys
+```
+
+Zet `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` en `VAPID_SUBJECT` (`mailto:` of `https:`) samen;
+de worker weigert te starten met een half ingevulde set. `APP_URL` moet de publieke HTTPS-URL
+zijn (links in e-mails, Origin-controle). Pushmeldingen vereisen HTTPS (lokaal werkt
+`http://localhost`). Op iPhone/iPad werkt Web Push enkel nadat PriceWatch aan het beginscherm is
+toegevoegd (iOS 16.4+).
+
+Lokaal testen zonder echte mailserver: een SMTP-testserver (bv. Mailpit) op `localhost:1025` met
+`SMTP_INSECURE=true` (niet toegelaten in productie). Zonder SMTP/VAPID blijft de rest werken;
+leveringen worden dan als "niet geconfigureerd" gelogd.
+
+Gebruik: aanmelden op `/login`, daarna `/meldingen` → "Pushmeldingen inschakelen" en
+"Testmelding sturen". Dagrapport inschakelen: `PATCH /api/settings { "dailyReport": true }`
+(verstuurd ±90 minuten na de dagelijkse controle).
+
 ## Productie (Europese VPS)
 
 | Onderdeel          | Specificatie                   |

@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import type { PrismaClient } from "@pricewatch/database";
-import type { HealthCheck, Logger } from "@pricewatch/shared";
+import { DEFAULT_PUSH_HOSTS } from "@pricewatch/notifications";
+import { ForbiddenError, type HealthCheck, type Logger } from "@pricewatch/shared";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import { randomUUID } from "node:crypto";
@@ -11,6 +12,7 @@ import { alertRoutes } from "./routes/alerts.js";
 import { authRoutes } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
 import { productRoutes } from "./routes/products.js";
+import { notificationRoutes, type PushOptions } from "./routes/notifications.js";
 import { settingsRoutes } from "./routes/settings.js";
 import type { CheckQueue } from "./services/checks.js";
 
@@ -34,7 +36,17 @@ export interface AppDependencies {
   rateLimit?: RateLimitOptions | false;
   /** Price-check queue for manual checks; without it those endpoints answer 503. */
   checkQueue?: CheckQueue;
+  /** Web Push: VAPID public key and allowed push service hosts. */
+  push?: PushOptions;
+  /**
+   * CSRF protection: browser requests that change state must come from these origins
+   * (exact match on the Origin header). Requests without an Origin header (CLI, MCP,
+   * server-side calls from the web app) are not browser cross-site requests.
+   */
+  allowedOrigins?: string[];
 }
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Build the Fastify app. Dependencies are injected so tests can run without infrastructure. */
 export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> {
@@ -58,6 +70,20 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
   });
 
   registerErrorHandling(app);
+
+  const origins = deps.allowedOrigins;
+  if (origins) {
+    app.addHook("onRequest", async (request) => {
+      if (SAFE_METHODS.has(request.method)) return;
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        throw new ForbiddenError("Verzoek van een niet-toegestane oorsprong");
+      }
+      if (origin === undefined && request.headers["sec-fetch-site"] === "cross-site") {
+        throw new ForbiddenError("Verzoek van een niet-toegestane oorsprong");
+      }
+    });
+  }
 
   const limits = deps.rateLimit;
   if (limits) {
@@ -88,6 +114,10 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       });
       await api.register(alertRoutes, { prisma });
       await api.register(settingsRoutes, { prisma });
+      await api.register(notificationRoutes, {
+        prisma,
+        push: deps.push ?? { vapidPublicKey: null, allowedHosts: DEFAULT_PUSH_HOSTS },
+      });
     });
   }
 

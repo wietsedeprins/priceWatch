@@ -6,11 +6,14 @@ import {
   PRICE_CHECK_JOBS,
   SYNC_SCHEDULER_ID,
   dailyCheckJobId,
+  dailyReportJobId,
+  DAILY_REPORT_DELAY_MS,
   dailyCronPattern,
   dailySchedulerId,
   isValidTimeZone,
   localDate,
   type CheckProductJobData,
+  type DailyReportJobData,
   type DailyRunJobData,
   type Logger,
 } from "@pricewatch/shared";
@@ -127,7 +130,7 @@ export async function enqueueDailyChecks(
     where: { id: params.userId },
     select: {
       active: true,
-      settings: { select: { timezone: true, dailyCheckTime: true } },
+      settings: { select: { timezone: true, dailyCheckTime: true, dailyReport: true } },
       trackedProducts: {
         where: { active: true, frequency: "DAILY" },
         select: { id: true },
@@ -155,6 +158,20 @@ export async function enqueueDailyChecks(
     };
   });
   if (jobs.length > 0) await queue.addBulk(jobs);
+  if (user.settings?.dailyReport && jobs.length > 0) {
+    const data: DailyReportJobData = { userId: params.userId, checkDate };
+    await queue.addBulk([
+      {
+        name: PRICE_CHECK_JOBS.dailyReport,
+        data,
+        opts: {
+          ...PRICE_CHECK_JOB_OPTIONS,
+          jobId: dailyReportJobId(params.userId, checkDate),
+          delay: DAILY_REPORT_DELAY_MS,
+        },
+      },
+    ]);
+  }
   logger.info({ userId: params.userId, checkDate, enqueued: jobs.length }, "Daily checks enqueued");
   return { checkDate, enqueued: jobs.length };
 }

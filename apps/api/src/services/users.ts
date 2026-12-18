@@ -34,6 +34,8 @@ export async function createUser(prisma: PrismaClient, input: CreateUserInput) {
         name: input.name ?? null,
         role: input.role ?? "USER",
         settings: { create: {} },
+        // The account e-mail address is the default notification channel.
+        notificationChannels: { create: { type: "EMAIL", destination: email } },
       },
     });
     await writeAudit(
