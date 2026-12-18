@@ -62,6 +62,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:deploy
+      # playwright is in the workspace (E2E), so the Playwright renderer test runs here too
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @pricewatch/e2e-tests exec playwright install --with-deps chromium
       - run: pnpm test:integration
 
   docker:
