@@ -38,6 +38,7 @@ const app = await buildApp({
   push: { vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null, allowedHosts: env.PUSH_ENDPOINT_HOSTS },
   allowedOrigins: [new URL(env.APP_URL).origin, ...env.API_ALLOWED_ORIGINS],
   sessionTtlHours: env.SESSION_TTL_HOURS,
+  trustProxy: env.API_TRUST_PROXY,
   rateLimit: { max: env.RATE_LIMIT_MAX, loginMax: env.RATE_LIMIT_LOGIN_MAX, redis: rateLimitRedis },
   checks: {
     database: () => checkDatabase(prisma),

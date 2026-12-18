@@ -1,6 +1,8 @@
 # Security
 
-> Afgeleid uit spec §5, §6, §7 en §11. Wordt in Sprint 6 uitgebreid tot `SECURITY_AUDIT.md`.
+> Afgeleid uit spec §5, §6, §7 en §11. De audit van Sprint 6 met bevindingen en resterende
+> risico's: [SECURITY_AUDIT.md](SECURITY_AUDIT.md); de controle vóór productie:
+> [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md).
 
 ## Principes
 
@@ -27,6 +29,8 @@
   Integratietests controleren dit voor elk endpoint.
 - Productlimiet: API-check + databasetrigger met advisory lock (ook bij gelijktijdige requests).
 - Rate limiting (Redis-store): 300 req/min per IP, 10 loginpogingen/min per IP. Fail-open bij Redis-uitval.
+  Het IP is dat van de bezoeker: Caddy zet `X-Real-IP`, de web-app geeft het door als
+  `X-Forwarded-For`, en de API vertrouwt die header alleen van private netwerken (`API_TRUST_PROXY`).
 - Auditlog in dezelfde transactie als elke mutatie (inclusief login, mislukte login, sleutelbeheer).
 - Logs bevatten geen tokens of wachtwoorden (pino-redactie; request-headers worden niet gelogd).
 
@@ -93,13 +97,36 @@
   van een bron (mogelijk met sleutels) wordt nooit teruggegeven.
 - **Links**: winkel-URL's worden alleen als link getoond bij `http(s)` (`rel="noopener noreferrer nofollow"`).
 
+## Productie (Sprint 6)
+
+- **Netwerk:** `backend` intern (geen internet voor PostgreSQL, Redis, API, web, MCP); alleen de
+  workers en Caddy op `egress`; alleen Caddy publiceert 80/443.
+- **Containers:** `cap_drop: ALL`, `no-new-privileges`, read-only root-FS, pids- en
+  resource-limits, non-root, gepinde images.
+- **Redis:** wachtwoord (`REDIS_PASSWORD`), AOF + RDB, `noeviction`.
+- **Caddy:** HSTS, CSP `frame-ancestors 'none'`, `X-Frame-Options`, `Permissions-Policy`,
+  COOP, admin-API uit, body-limiet 1 MB, JSON-toegangslog (zonder `Authorization`/`Cookie`).
+- **Configuratie:** `preflight.sh` weigert zwakke of voorbeeldwachtwoorden, `http://`-APP_URL,
+  `mock`-provider, onveilige SMTP en `MCP_REQUIRE_HTTPS=false`; de API start niet in productie
+  zonder `https://`-APP_URL.
+- **Database-uitval:** `503 SERVICE_UNAVAILABLE` zonder verbindingsgegevens.
+- **Retentie:** nachtelijke verwijdering van oude sessies, sleutels, auditlog, leveringslogs,
+  zoekruns, controles en outbox-events (instelbaar, zie OPERATIONS_MANUAL).
+- **Back-ups:** AES-256 (PBKDF2), passphrase alleen uit een bestand, checksum, maandelijkse
+  hersteltest.
+- **Afhankelijkheden:** `pnpm audit` zonder bevindingen (override voor `effect`).
+
 ## Checklist vóór productie
+
+De volledige checklist staat in [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md).
 
 - [x] Zoekprovider configureerbaar (zonder API-toegang enkel mockdata lokaal).
 - [x] Eén consistente, gepinde Prisma-versie.
 - [x] Outbox-events en alertcreatie transactioneel.
 - [x] Notificatieleveringen met unieke idempotentiesleutels.
-- [ ] API-sleutels en VAPID private key nooit in Git of frontend.
+- [x] API-sleutels en VAPID private key nooit in Git of frontend (`.gitignore`, `.dockerignore`,
+      alleen server-side; preflight controleert `.env`).
 - [x] Productlimiet in backend en database-/transactielogica afgedwongen.
+- [x] Back-ups versleuteld, gecontroleerd en hersteltest geautomatiseerd.
 - [ ] Tenant-gebonden constraints vóór meerdere klanten worden toegelaten.
 - [ ] Webshoptoegang, privacy, gebruiksvoorwaarden en regelgeving (GDPR) gecontroleerd.

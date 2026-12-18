@@ -3,15 +3,20 @@
 #   docker compose up -d postgres redis
 #   docker compose --profile migrate run --rm migrate     # separate deploy step
 #   docker compose up -d
-# Only Caddy publishes ports. PostgreSQL, Redis, API and workers stay on the internal network.
+# Only Caddy publishes ports. PostgreSQL, Redis, API, web and MCP live on the internal
+# "backend" network without internet access; only the workers (shops, SMTP, push services)
+# and Caddy (ACME certificates) are also attached to the "egress" network.
+# Check .env first: infrastructure/scripts/preflight.sh
 name: pricewatch
 
 x-app: &app
   init: true
   restart: unless-stopped
-  env_file: .env
+  # PRICEWATCH_ENV_FILE: another env file for a separate stack (E2E tests use tests/e2e/.env.e2e).
+  env_file: ${PRICEWATCH_ENV_FILE:-.env}
   networks: [backend]
   security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
   read_only: true
   tmpfs: ["/tmp"]
   logging:
@@ -22,11 +27,11 @@ x-app-env: &app-env
   NODE_ENV: production
   LOG_PRETTY: "false"
   DATABASE_URL: postgresql://pricewatch:${DB_PASSWORD:?DB_PASSWORD is required}@postgres:5432/pricewatch
-  REDIS_URL: redis://redis:6379
+  REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: pricewatch
@@ -48,14 +53,25 @@ services:
       options: { max-size: "10m", max-file: "5" }
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    # BullMQ needs persistence (AOF every second + RDB snapshots) and noeviction: queue keys
+    # must never be evicted. The password comes from the environment, not from a file in Git.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --requirepass "$$REDIS_PASSWORD"
+        --appendonly yes --appendfsync everysec
+        --save 900 1 --save 300 100
+        --maxmemory 400mb --maxmemory-policy noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     volumes:
       - redis_data:/data
     networks: [backend]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -94,7 +110,7 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { cpus: "1", memory: 512M }
+        limits: { cpus: "1", memory: 512M, pids: 256 }
 
   web:
     <<: *app
@@ -110,10 +126,11 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { cpus: "1", memory: 512M }
+        limits: { cpus: "1", memory: 512M, pids: 256 }
 
   worker:
     <<: *app
+    networks: [backend, egress]
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
@@ -127,10 +144,11 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { cpus: "1.5", memory: 1536M }
+        limits: { cpus: "1.5", memory: 1536M, pids: 256 }
 
   notification-worker:
     <<: *app
+    networks: [backend, egress]
     build:
       context: .
       dockerfile: apps/notification-worker/Dockerfile
@@ -144,7 +162,7 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { cpus: "0.5", memory: 384M }
+        limits: { cpus: "0.5", memory: 384M, pids: 256 }
 
   mcp:
     <<: *app
@@ -161,10 +179,10 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { cpus: "0.5", memory: 256M }
+        limits: { cpus: "0.5", memory: 256M, pids: 256 }
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "80:80"
@@ -176,7 +194,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [web, mcp]
-    networks: [backend]
+    networks: [backend, egress]
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 256M }
@@ -191,5 +209,9 @@ volumes:
   caddy_config:
 
 networks:
+  # No internet access: database, queue, API, dashboard and MCP.
   backend:
+    driver: bridge
+    internal: true
+  egress:
     driver: bridge

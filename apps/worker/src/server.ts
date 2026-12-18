@@ -15,12 +15,13 @@ import {
   loadShippingProfiles,
   runDiscoveryForTrackedProduct,
 } from "./discovery/run-discovery.js";
-import { loadWorkerEnv } from "./env.js";
+import { loadWorkerEnv, retentionPolicy } from "./env.js";
+import { runRetention } from "./maintenance/retention.js";
 import { markCheckFailed, queueDailyReport, runPriceCheck } from "./price-check/check.js";
-import { startOutboxRelay } from "./price-check/outbox.js";
+import { reconcileOutbox, startOutboxRelay } from "./price-check/outbox.js";
 import {
   enqueueDailyChecks,
-  ensureSyncScheduler,
+  ensureMaintenanceSchedulers,
   syncDailySchedulers,
 } from "./price-check/schedule.js";
 import { createPriceCheckProcessor } from "./processor.js";
@@ -71,6 +72,8 @@ const processor = createPriceCheckProcessor(logger, {
     enqueueDailyChecks(prisma, priceCheckQueue, logger, { userId, scheduledAt }),
   syncSchedulers: () => syncDailySchedulers(prisma, priceCheckQueue, logger),
   queueDailyReport: (userId, checkDate) => queueDailyReport(prisma, { userId, checkDate }),
+  retention: () => runRetention(prisma, logger, retentionPolicy(env)),
+  reconcileOutbox: () => reconcileOutbox(prisma, notificationQueue, logger),
   lock: { redis: connection, ttlMs: env.PRICE_CHECK_LOCK_TTL_MS },
 });
 
@@ -106,13 +109,20 @@ worker.on("stalled", (jobId) => logger.warn({ jobId }, "Job stalled; it will be 
 worker.on("error", (err) => logger.error({ err }, "Worker error"));
 
 // Job Schedulers: the daily check per user (07:00 Europe/Brussels by default) and the
-// maintenance job that keeps them in line with user settings.
+// maintenance jobs (scheduler sync, retention, outbox recovery). The maintenance schedulers
+// are re-checked every few minutes so they come back after Redis lost its data.
 try {
-  await ensureSyncScheduler(priceCheckQueue);
+  await ensureMaintenanceSchedulers(priceCheckQueue, logger);
   await syncDailySchedulers(prisma, priceCheckQueue, logger);
 } catch (err) {
-  logger.error({ err }, "Initial scheduler sync failed; the maintenance job retries it");
+  logger.error({ err }, "Initial scheduler sync failed; it is retried");
 }
+const schedulerWatch = setInterval(() => {
+  ensureMaintenanceSchedulers(priceCheckQueue, logger).catch((err: unknown) =>
+    logger.warn({ err }, "Maintenance scheduler check failed"),
+  );
+}, 5 * 60_000);
+schedulerWatch.unref();
 
 const stopOutboxRelay = startOutboxRelay(prisma, notificationQueue, logger);
 
@@ -131,6 +141,7 @@ logger.info(
 );
 
 onShutdown(logger, async () => {
+  clearInterval(schedulerWatch);
   await worker.close();
   await stopOutboxRelay();
   await Promise.allSettled([priceCheckQueue.close(), notificationQueue.close()]);

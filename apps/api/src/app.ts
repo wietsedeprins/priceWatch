@@ -48,7 +48,15 @@ export interface AppDependencies {
   allowedOrigins?: string[];
   /** Job counts of the price-check queue for the system status page. */
   queueStats?: QueueStats;
+  /**
+   * Which direct peers may set X-Forwarded-For (proxy-addr syntax). Default: loopback and
+   * private networks only (the web container / Docker network); a public peer can never
+   * spoof its address to escape the per-IP rate limits.
+   */
+  trustProxy?: string | boolean;
 }
+
+export const DEFAULT_TRUST_PROXY = "loopback,linklocal,uniquelocal";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -62,7 +70,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
       return typeof header === "string" && /^[\w-]{1,64}$/.test(header) ? header : randomUUID();
     },
     bodyLimit: 1024 * 1024,
-    trustProxy: true,
+    trustProxy: deps.trustProxy ?? DEFAULT_TRUST_PROXY,
   });
 
   app.decorateRequest("auth", null);

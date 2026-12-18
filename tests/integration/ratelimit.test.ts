@@ -32,6 +32,28 @@ describe("rate limiting", () => {
     await app.close();
   });
 
+  it("counts login attempts per visitor behind the web container, not for everyone together", async () => {
+    const app = await makeApp({ rateLimit: { max: 100, loginMax: 2, redis } });
+    const attempt = (ip: string, remoteAddress = "172.18.0.4") =>
+      app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        remoteAddress,
+        headers: { "x-forwarded-for": ip },
+        payload: { email: "x@example.test", password: "wrong password" },
+      });
+    expect((await attempt("203.0.113.1")).statusCode).toBe(401);
+    expect((await attempt("203.0.113.1")).statusCode).toBe(401);
+    expect((await attempt("203.0.113.1")).statusCode).toBe(429);
+    // Another visitor (same web container) can still log in.
+    expect((await attempt("203.0.113.2")).statusCode).toBe(401);
+    // A public peer cannot escape its own limit by sending X-Forwarded-For.
+    expect((await attempt("203.0.113.50", "198.51.100.7")).statusCode).toBe(401);
+    expect((await attempt("203.0.113.51", "198.51.100.7")).statusCode).toBe(401);
+    expect((await attempt("203.0.113.52", "198.51.100.7")).statusCode).toBe(429);
+    await app.close();
+  });
+
   it("limits regular requests and exempts health checks", async () => {
     const app = await makeApp({ rateLimit: { max: 2, loginMax: 10, redis } });
     const user = await makeUser();

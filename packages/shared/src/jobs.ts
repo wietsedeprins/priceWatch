@@ -17,6 +17,10 @@ export const PRICE_CHECK_JOBS = {
   syncSchedulers: "sync-schedulers",
   /** Daily e-mail report of one user (queued by the daily run, delayed). */
   dailyReport: "daily-report",
+  /** Nightly data retention (old sessions, logs, search runs, processed outbox events). */
+  retention: "retention",
+  /** Re-queues notification jobs that were lost from Redis (e.g. after a Redis data loss). */
+  reconcileOutbox: "reconcile-outbox",
 } as const;
 export type PriceCheckJobName = (typeof PRICE_CHECK_JOBS)[keyof typeof PRICE_CHECK_JOBS];
 
@@ -44,6 +48,11 @@ export type DailyRunJobData = z.infer<typeof dailyRunJobSchema>;
 export const dailySchedulerId = (userId: string) => `daily-check_${userId}`;
 export const DAILY_SCHEDULER_PREFIX = "daily-check_";
 export const SYNC_SCHEDULER_ID = "sync-schedulers";
+export const RETENTION_SCHEDULER_ID = "retention";
+export const RECONCILE_OUTBOX_SCHEDULER_ID = "reconcile-outbox";
+/** Nightly retention at 03:30 local time (outside the 07:00 daily checks). */
+export const RETENTION_CRON = "30 3 * * *";
+export const RECONCILE_OUTBOX_INTERVAL_MS = 10 * 60_000;
 
 /** One daily check per product per local calendar day, whatever the number of runs. */
 export const dailyCheckJobId = (trackedProductId: string, checkDate: string) =>

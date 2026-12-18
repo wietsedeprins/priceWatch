@@ -1,6 +1,6 @@
 # Build context: repository root (see docker-compose.yml).
 
-FROM node:22-alpine AS base
+FROM node:22.24.0-alpine AS base
 RUN npm install -g pnpm@10.28.0
 WORKDIR /repo
 
@@ -11,7 +11,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 RUN pnpm --filter "@pricewatch/mcp..." run build
 RUN pnpm --filter "@pricewatch/mcp" deploy --prod --legacy /out
 
-FROM node:22-alpine AS runtime
+FROM node:22.24.0-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./

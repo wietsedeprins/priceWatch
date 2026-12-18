@@ -28,15 +28,15 @@ echo 'een-sterk-wachtwoord' | pnpm --filter @pricewatch/api cli user:create --em
 pnpm --filter @pricewatch/api cli apikey:create --email jij@example.be --name mcp
 ```
 
-| Onderdeel                  | Lokale URL                         |
-| -------------------------- | ---------------------------------- |
-| Dashboard                  | http://localhost:3000              |
-| API                        | http://localhost:3001              |
-| API Health                 | http://localhost:3001/api/health   |
-| Worker health              | http://localhost:3002/health       |
-| Notification-worker health | http://localhost:3003/health       |
-| MCP                        | STDIO (HTTP-transport in Sprint 5) |
-| PostgreSQL / Redis         | 127.0.0.1:5432 / 127.0.0.1:6379    |
+| Onderdeel                  | Lokale URL                        |
+| -------------------------- | --------------------------------- |
+| Dashboard                  | http://localhost:3000             |
+| API                        | http://localhost:3001             |
+| API Health                 | http://localhost:3001/api/health  |
+| Worker health              | http://localhost:3002/health      |
+| Notification-worker health | http://localhost:3003/health      |
+| MCP                        | STDIO (HTTP in de productiestack) |
+| PostgreSQL / Redis         | 127.0.0.1:5432 / 127.0.0.1:6379   |
 
 MCP lokaal: kopieer `.mcp.json.example` naar `.mcp.json`, voer `pnpm build` uit en controleer
 met `claude mcp list` en `/mcp`. In Sprint 0 bestaat alleen `get_system_status`
@@ -78,7 +78,7 @@ begrenst hoelang één controle een product vergrendelt.
 
 In Docker: `docker compose exec worker node dist/cli.js <commando>`. Playwright zit niet in de
 standaard worker-image; `DISCOVERY_PLAYWRIGHT_ENABLED=true` vereist een image met Chromium
-(gepland in Sprint 6). Zonder Playwright worden JavaScript-only pagina's overgeslagen en gelogd.
+(nog niet meegeleverd: bekende beperking). Zonder Playwright worden JavaScript-only pagina's overgeslagen en gelogd.
 
 ## Meldingen configureren (Sprint 4)
 
@@ -130,6 +130,11 @@ Intrekken: `apikey:revoke` (binnen een minuut geweigerd door de MCP-server).
 
 ## Productie (Europese VPS)
 
+De volledige, geteste procedure staat in **[FINAL_INSTALLATION.md](FINAL_INSTALLATION.md)**
+(server, `.env` + `preflight.sh`, bouwen, migreren, eerste gebruiker, back-ups, monitoring,
+updates). Daarna [PRODUCTION_CHECKLIST.md](PRODUCTION_CHECKLIST.md) en voor de dagelijkse werking
+[OPERATIONS_MANUAL.md](OPERATIONS_MANUAL.md).
+
 | Onderdeel          | Specificatie                   |
 | ------------------ | ------------------------------ |
 | CPU / RAM / opslag | 4 vCPU / 8 GB / 160 GB NVMe    |
@@ -138,58 +143,46 @@ Intrekken: `apikey:revoke` (binnen een minuut geweigerd door de MCP-server).
 | SSL                | Caddy (automatisch HTTPS)      |
 | Back-up            | Versleutelde externe opslag    |
 
-```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y ca-certificates curl git ufw fail2ban
-sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw enable
-```
+`DATABASE_URL` en `REDIS_URL` worden in `docker-compose.yml` afgeleid van `DB_PASSWORD`,
+`REDIS_PASSWORD` en de interne servicenamen; de waarden uit `.env` worden daar overschreven.
 
-Docker Engine installeren volgens https://docs.docker.com/engine/install/ubuntu/
+### Productiestack lokaal proberen (E2E)
 
-```bash
-git clone YOUR_PRIVATE_REPOSITORY_URL pricewatch-os && cd pricewatch-os
-cp .env.example .env && nano .env      # minstens DB_PASSWORD (sterk!), APP_DOMAIN, APP_URL,
-                                       # NODE_ENV=production, LOG_PRETTY=false
-docker compose --profile migrate build
-docker compose up -d postgres redis
-docker compose --profile migrate run --rm migrate   # migraties: aparte deploystap
-docker compose up -d
-docker compose run --rm -T api node dist/cli.js user:create --email jij@example.be --admin < wachtwoord.txt
-docker compose run --rm api node dist/cli.js apikey:create --email jij@example.be --name mcp
-docker compose ps
-docker compose logs -f api
-```
-
-`DATABASE_URL` en `REDIS_URL` worden in `docker-compose.yml` afgeleid van `DB_PASSWORD` en de
-interne servicenamen; de waarden uit `.env` worden daar overschreven.
+`bash tests/e2e/stack.sh up` bouwt en start de volledige productiestack als apart
+Compose-project (`pricewatch-e2e`, eigen volumes, willekeurige wachtwoorden) op
+`https://localhost` (Caddy-CA), met een testgebruiker en demodata. Daarna
+`pnpm --filter @pricewatch/e2e-tests test` en `bash tests/e2e/stack.sh down`.
 
 ### Containers
 
-| Container           | Poort (intern) | Publiek                 | Health             |
-| ------------------- | -------------- | ----------------------- | ------------------ |
-| caddy               | 80, 443        | Ja                      | —                  |
-| web                 | 3000           | Via Caddy               | `/api/health`      |
-| api                 | 3001           | Nee                     | `/api/health/live` |
-| worker              | 3002           | Nee                     | `/health/live`     |
-| notification-worker | 3003           | Nee                     | `/health/live`     |
-| mcp                 | 3005           | Via Caddy `/mcp`        | `/health/live`     |
-| postgres            | 5432           | Nee                     | `pg_isready`       |
-| redis               | 6379           | Nee                     | `redis-cli ping`   |
-| migrate             | —              | Nee (profiel `migrate`) | eenmalige job      |
+| Container           | Poort (intern) | Publiek                 | Health                            |
+| ------------------- | -------------- | ----------------------- | --------------------------------- |
+| caddy               | 80, 443        | Ja                      | —                                 |
+| web                 | 3000           | Via Caddy               | `/api/health`                     |
+| api                 | 3001           | Nee                     | `/api/health/live`                |
+| worker              | 3002           | Nee                     | `/health/live`                    |
+| notification-worker | 3003           | Nee                     | `/health/live`                    |
+| mcp                 | 3005           | Via Caddy `/mcp`        | `/health/live`                    |
+| postgres            | 5432           | Nee                     | `pg_isready`                      |
+| redis               | 6379           | Nee                     | `redis-cli ping` (met wachtwoord) |
+| migrate             | —              | Nee (profiel `migrate`) | eenmalige job                     |
 
-Hardening (al in Sprint 0): multi-stage builds, `pnpm deploy --prod` (alleen
-runtime-dependencies), non-root gebruiker `node`, read-only root-bestandssysteem, `init: true`
-(correcte signalen, nette shutdown), `no-new-privileges`, resource limits, logrotatie
-(json-file 10 MB × 5). Caddy zet HSTS, `nosniff`, `Referrer-Policy` en verwijdert de `Server`-header.
-
-Nog te doen (Sprint 6): back-upjobs en restore, monitoring, retentie en volledige audit.
+Hardening: multi-stage builds, `pnpm deploy --prod` (alleen runtime-dependencies), non-root
+gebruiker `node`, read-only root-bestandssysteem, `init: true`, `no-new-privileges`,
+`cap_drop: ALL`, pids- en resource-limits, logrotatie (json-file 10 MB × 5), gepinde images.
+Netwerken: `backend` is intern (geen internet voor PostgreSQL, Redis, API, web en MCP);
+`egress` alleen voor de workers en Caddy. Redis draait met wachtwoord, AOF + RDB en
+`noeviction`. Caddy: HSTS, CSP `frame-ancestors`, `X-Frame-Options`, `Permissions-Policy`,
+admin-API uit, body-limiet, geen `Server`-header, bezoekers-IP via `X-Real-IP`.
 
 ## Back-upstrategie
 
-- Dagelijkse PostgreSQL-back-up; 14 dagelijkse en 8 wekelijkse bewaren.
-- Versleutelde externe opslag.
-- Maandelijks herstel testen.
-- Redis AOF-persistentie; PostgreSQL blijft de bron van waarheid.
+- Dagelijks `infrastructure/backups/backup.sh` (cron 02:15): versleutelde PostgreSQL-dump +
+  checksum; 14 dagelijkse en 8 wekelijkse bewaren.
+- Externe kopie van de (al versleutelde) bestanden met rclone/restic.
+- Maandelijks `infrastructure/backups/restore-test.sh`; volledig herstel met `restore.sh`.
+- Redis: AOF-persistentie; PostgreSQL blijft de bron van waarheid (de worker herstelt
+  schedulers en meldingsjobs zelf na Redis-dataverlies).
 
 ## Budget (indicatief per maand)
 

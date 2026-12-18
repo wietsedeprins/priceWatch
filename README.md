@@ -5,8 +5,9 @@ Zelfstandig prijsmonitoringsplatform dat dagelijks producten en aanbiedingen ont
 vergelijkt en waarschuwt via **e-mail en Web Push** zodra een ingestelde drempel bereikt wordt.
 Beheer kan ook via Claude (eigen MCP-server).
 
-> **Status:** Sprint 0 (Foundation) afgerond: monorepo, apps, Docker, PostgreSQL, Redis,
-> Prisma, health endpoints, tests en CI. Volgende stap: Sprint 1 (zie `docs/SPRINTS.md`).
+> **Status:** Sprints 0–6 afgerond: discovery (BE/NL/DE/FR), prijsengine met dagelijkse
+> controle om 07:00, e-mail en Web Push, dashboard, MCP-server (16 tools) en productiehardening
+> (back-ups, monitoring, E2E-tests). Productie-installatie: [docs/FINAL_INSTALLATION.md](docs/FINAL_INSTALLATION.md).
 
 ## Snel starten (lokaal)
 
@@ -80,6 +81,10 @@ Playwright · Zod · MCP TypeScript SDK · Caddy · Docker Compose
 - [MCP](docs/MCP.md)
 - [Security](docs/SECURITY.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [Installatie productie](docs/FINAL_INSTALLATION.md)
+- [Productiechecklist](docs/PRODUCTION_CHECKLIST.md)
+- [Security audit](docs/SECURITY_AUDIT.md)
+- [Operationeel handboek](docs/OPERATIONS_MANUAL.md)
 - [Testing](docs/TESTING.md)
 - [Sprints](docs/SPRINTS.md)
 - [Claude Code-instructies](CLAUDE.md)

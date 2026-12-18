@@ -10,6 +10,8 @@
  *   pnpm --filter @pricewatch/worker cli check <trackedProductId>     (discovery + alert rules, stored)
  *   pnpm --filter @pricewatch/worker cli schedulers:sync
  *   pnpm --filter @pricewatch/worker cli schedulers:list
+ *   pnpm --filter @pricewatch/worker cli retention              (delete data past its retention)
+ *   pnpm --filter @pricewatch/worker cli outbox:reconcile       (re-queue lost notification jobs)
  *
  * In Docker: docker compose exec worker node dist/cli.js <command> ...
  */
@@ -19,7 +21,9 @@ import { createPrismaClient, type Prisma } from "@pricewatch/database";
 import { createLogger, createRedisConnection, QUEUE_NAMES } from "@pricewatch/shared";
 import { Queue } from "bullmq";
 import { runPriceCheck } from "./price-check/check.js";
-import { syncDailySchedulers } from "./price-check/schedule.js";
+import { ensureMaintenanceSchedulers, syncDailySchedulers } from "./price-check/schedule.js";
+import { reconcileOutbox } from "./price-check/outbox.js";
+import { runRetention } from "./maintenance/retention.js";
 import {
   loadDiscoveryRequest,
   loadFeedSources,
@@ -27,7 +31,7 @@ import {
   runDiscoveryForTrackedProduct,
   SHIPPING_PROFILES_KEY,
 } from "./discovery/run-discovery.js";
-import { loadWorkerEnv } from "./env.js";
+import { loadWorkerEnv, retentionPolicy } from "./env.js";
 
 const env = loadWorkerEnv();
 const logger = createLogger({
@@ -40,7 +44,7 @@ const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL, poolMax: 2 })
 
 function usage(): never {
   process.stderr.write(
-    "Usage: cli <discover <trackedProductId> [--dry-run] | feed:add <name> <url> <retailer> <country> [shipCost] [freeFrom] | feed:list | feed:disable <name> | shipping:set <domain> <cost> [freeFrom] | shipping:list | check <trackedProductId> | schedulers:sync | schedulers:list>\n",
+    "Usage: cli <discover <trackedProductId> [--dry-run] | feed:add <name> <url> <retailer> <country> [shipCost] [freeFrom] | feed:list | feed:disable <name> | shipping:set <domain> <cost> [freeFrom] | shipping:list | check <trackedProductId> | schedulers:sync | schedulers:list | retention | outbox:reconcile>\n",
   );
   process.exit(2);
 }
@@ -203,8 +207,12 @@ async function main(): Promise<void> {
       const redis = createRedisConnection(env.REDIS_URL);
       const queue = new Queue(QUEUE_NAMES.priceCheck, { connection: redis });
       try {
-        if (command === "schedulers:sync") out(await syncDailySchedulers(prisma, queue, logger));
-        else
+        if (command === "schedulers:sync") {
+          out({
+            maintenance: await ensureMaintenanceSchedulers(queue, logger),
+            daily: await syncDailySchedulers(prisma, queue, logger),
+          });
+        } else
           out(
             (await queue.getJobSchedulers(0, -1, true)).map((s) => ({
               id: s.key,
@@ -215,6 +223,20 @@ async function main(): Promise<void> {
               next: s.next ? new Date(s.next).toISOString() : null,
             })),
           );
+      } finally {
+        await queue.close();
+        await redis.quit();
+      }
+      return;
+    }
+    case "retention":
+      out(await runRetention(prisma, logger, retentionPolicy(env)));
+      return;
+    case "outbox:reconcile": {
+      const redis = createRedisConnection(env.REDIS_URL);
+      const queue = new Queue(QUEUE_NAMES.notifications, { connection: redis });
+      try {
+        out(await reconcileOutbox(prisma, queue, logger));
       } finally {
         await queue.close();
         await redis.quit();
