@@ -1,31 +1,114 @@
 # Backend API
 
-> Afgeleid uit spec §8 (Sprint 1-prompt). Fastify + TypeScript, intern bereikbaar op poort 3001.
-> Wordt in Sprint 1 aangevuld met request/response-schema's (Zod) en foutcodes.
+Fastify + TypeScript, intern bereikbaar op poort 3001 (nooit publiek: het dashboard en de
+MCP-server roepen de API aan via het interne Docker-netwerk). Geïmplementeerd in Sprint 1.
 
-## Endpoints (Sprint 1)
+## Conventies
 
-| Methode              | Pad                           | Doel                                                          |
-| -------------------- | ----------------------------- | ------------------------------------------------------------- |
-| POST / GET           | `/api/products`               | Product toevoegen / gevolgde producten oplijsten (`?active=`) |
-| GET / PATCH / DELETE | `/api/products/:id`           | Product ophalen / wijzigen / deactiveren                      |
-| POST                 | `/api/products/:id/threshold` | Doelprijs (price rule) instellen                              |
-| GET                  | `/api/products/:id/history`   | Prijshistoriek                                                |
-| GET                  | `/api/products/:id/offers`    | Aanbiedingen per retailer/land                                |
-| GET                  | `/api/alerts`                 | Alerts                                                        |
-| GET / PATCH          | `/api/settings`               | Gebruikersinstellingen                                        |
-| GET                  | `/api/health`                 | Health check                                                  |
+- **Authenticatie:** `Authorization: Bearer <token>` op alle routes behalve health en login.
+  - Sessietoken `pws_…` (dashboard, via `POST /api/auth/login`), geldig `SESSION_TTL_HOURS` (standaard 7 dagen).
+  - API-sleutel `pwk_…` (MCP-server, integraties), met scopes en optionele vervaldatum.
+  - In de database staat alleen een SHA-256-hash van elk token.
+- **Scopes:** `read` voor GET, `write` voor mutaties, `admin` voor API-sleutelbeheer.
+  Sessies hebben alle scopes. Een ontbrekende scope geeft `403 FORBIDDEN`.
+- **Isolatie:** elke query filtert op de ingelogde gebruiker. Resources van een andere
+  gebruiker geven `404` (bestaan wordt niet onthuld).
+- **Validatie:** Zod op body, query en params; onbekende velden worden geweigerd (`400`).
+- **Bedragen:** altijd strings met 2 decimalen (`"199.99"`), nooit floats. Invoer mag een
+  string of JSON-getal zijn (max. 2 decimalen). `shippingCost: null` + `shippingKnown: false`
+  betekent verzendkosten ONBEKEND (dan bevat `totalPrice` geen verzending).
+- **Paginering:** `?page=1&pageSize=20` (max 100; historiek max 500). Antwoord:
+  `{ data: [...], pagination: { page, pageSize, total, totalPages } }`.
+- **Fouten:** `{ error: { code, message, details?, requestId } }`. Codes: `VALIDATION_ERROR` (400),
+  `UNAUTHORIZED` (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `CONFLICT` (409),
+  `LIMIT_EXCEEDED` (422), `RATE_LIMITED` (429), `INTERNAL_ERROR` (500).
+- **Rate limiting:** `RATE_LIMIT_MAX` requests/min per IP (standaard 300), login
+  `RATE_LIMIT_LOGIN_MAX`/min (standaard 10). Redis-store, gedeeld tussen instanties; bij
+  Redis-uitval wordt niet geblokkeerd (fail-open). Health is uitgezonderd.
+- **Auditlog:** elke mutatie schrijft in dezelfde transactie een `audit_logs`-rij met actor
+  (`session:<id>`, `api_key:<id>`, `system:cli`).
 
-Bijkomende endpoints volgen in latere sprints (o.a. "Controleer nu", push-subscriptions,
-notificatie-instellingen, besparingsrapport, zoek- en systeemstatus) — nodig voor de MCP-tools.
+## Endpoints
 
-## Vereisten
+| Methode | Pad                           | Scope | Doel                                                                         |
+| ------- | ----------------------------- | ----- | ---------------------------------------------------------------------------- |
+| GET     | `/api/health`                 | —     | Status van API, database en Redis (503 bij degradatie)                       |
+| GET     | `/api/health/live`            | —     | Liveness                                                                     |
+| POST    | `/api/auth/login`             | —     | `{ email, password }` → `{ token, expiresAt }`                               |
+| POST    | `/api/auth/logout`            | read  | Huidige sessie intrekken (204)                                               |
+| GET     | `/api/auth/me`                | read  | Gebruiker + type authenticatie en scopes                                     |
+| GET     | `/api/api-keys`               | admin | API-sleutels (zonder geheim)                                                 |
+| POST    | `/api/api-keys`               | admin | `{ name, scopes?, expiresInDays? }` → sleutel (eenmalig)                     |
+| DELETE  | `/api/api-keys/:id`           | admin | Sleutel intrekken (204)                                                      |
+| POST    | `/api/products`               | write | Product toevoegen (zie hieronder) → 201                                      |
+| GET     | `/api/products`               | read  | Lijst; filters `active`, `q`, `country`                                      |
+| GET     | `/api/products/:id`           | read  | Detail + `bestOffer` en `offerCount` in gekozen landen                       |
+| PATCH   | `/api/products/:id`           | write | Productgegevens en/of volginstellingen wijzigen                              |
+| DELETE  | `/api/products/:id`           | write | Deactiveren (soft delete, idempotent); historiek blijft                      |
+| POST    | `/api/products/:id/threshold` | write | Prijsregel instellen (upsert per type)                                       |
+| GET     | `/api/products/:id/history`   | read  | Prijswaarnemingen; filters `country`, `offerId`, `from`, `to`                |
+| GET     | `/api/products/:id/offers`    | read  | Aanbiedingen, goedkoopste eerst; `country`, `inStock`, `active`, `condition` |
+| GET     | `/api/alerts`                 | read  | Alerts; filters `status`, `productId`                                        |
+| GET     | `/api/settings`               | read  | Instellingen + `productLimit` en `activeProducts`                            |
+| PATCH   | `/api/settings`               | write | `timezone`, `locale`, `currency` (EUR), `dailyCheckTime`, `name`             |
 
-- Authenticatie en autorisatie; strikte gebruikersisolatie (alles gefilterd op `userId`).
-- Zod-validatie op alle invoer.
-- Paginering en filtering.
-- Auditlogs voor belangrijke mutaties.
-- Rate limiting.
-- Limiet van 25 actieve producten server-side (in een transactie).
-- Geldbedragen als Decimal; in JSON als string serialiseren om precisieverlies te vermijden.
-- Tests: CRUD, permissies, integriteit en productlimiet.
+`:id` van een product is de id van het **gevolgde product** (per gebruiker); `productId` in de
+response is het gedeelde catalogusproduct.
+
+### Product toevoegen
+
+```json
+{
+  "name": "Sony WH-1000XM6",
+  "brand": "Sony",
+  "model": "WH-1000XM6",
+  "ean": "4006381333931",
+  "mpn": "WH1000XM6/B",
+  "condition": "NEW",
+  "countries": ["BE", "NL", "DE", "FR"],
+  "frequency": "DAILY",
+  "thresholdPrice": 299.99
+}
+```
+
+Alleen `name` is verplicht. `ean` wordt genormaliseerd en gevalideerd (GS1-controlecijfer).
+Bestaat een catalogusproduct met dezelfde EAN/MPN, dan wordt het hergebruikt. Volgt de
+gebruiker het al: `409` met `details.trackedProductId`. Boven de limiet: `422 LIMIT_EXCEEDED`.
+`thresholdPrice` maakt een `BELOW_THRESHOLD`-regel aan.
+
+### Productgegevens wijzigen
+
+Catalogusvelden (`name`, `brand`, `model`, `description`, `category`, `imageUrl`, `condition`)
+zijn gedeeld. Ze kunnen alleen gewijzigd worden zolang geen andere gebruiker het product volgt,
+anders `409`. Volginstellingen (`active`, `countries`, `frequency`) zijn altijd per gebruiker.
+Heractiveren (`active: true`) respecteert de productlimiet.
+
+### Prijsregels
+
+| `type`             | Vereist                    |
+| ------------------ | -------------------------- |
+| `BELOW_THRESHOLD`  | `thresholdPrice` (> 0)     |
+| `EQUALS_THRESHOLD` | `thresholdPrice` (> 0)     |
+| `PERCENTAGE_DROP`  | `percentage` (0 < p ≤ 100) |
+| `NEW_LOWEST_PRICE` | —                          |
+| `NEW_OFFER`        | —                          |
+
+Optioneel `enabled` (standaard `true`). Verkorte vorm `{ "thresholdPrice": 100 }` betekent
+`BELOW_THRESHOLD`. Eén regel per type: opnieuw instellen overschrijft.
+
+## Beheer-CLI
+
+```bash
+# lokaal
+echo 'sterk-wachtwoord' | pnpm --filter @pricewatch/api cli user:create --email jij@example.be --name Jij --admin
+pnpm --filter @pricewatch/api cli apikey:create --email jij@example.be --name mcp --scopes read,write
+pnpm --filter @pricewatch/api cli apikey:list --email jij@example.be
+pnpm --filter @pricewatch/api cli apikey:revoke --email jij@example.be --id <uuid>
+echo 'nieuw-wachtwoord' | pnpm --filter @pricewatch/api cli user:password --email jij@example.be
+
+# productie (Docker)
+docker compose run --rm -T api node dist/cli.js user:create --email jij@example.be --admin < wachtwoord.txt
+```
+
+Wachtwoorden: minstens 12 tekens, via stdin of `PRICEWATCH_PASSWORD` (nooit als argument,
+zodat ze niet in de shell-history belanden). Een wachtwoordwijziging trekt alle sessies in.

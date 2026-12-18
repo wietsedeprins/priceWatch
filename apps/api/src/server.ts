@@ -1,5 +1,6 @@
 import { checkDatabase, createPrismaClient } from "@pricewatch/database";
 import { checkRedis, createLogger, createRedisConnection, onShutdown } from "@pricewatch/shared";
+import { Redis } from "ioredis";
 import { buildApp } from "./app.js";
 import { loadApiEnv } from "./env.js";
 
@@ -9,9 +10,20 @@ const logger = createLogger({ service: "api", level: env.LOG_LEVEL, pretty: env.
 const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL });
 const redis = createRedisConnection(env.REDIS_URL);
 redis.on("error", (err) => logger.warn({ err: err.message }, "Redis connection error"));
+// Separate fail-fast connection for rate limiting: when Redis is down, requests are
+// not blocked (the limiter fails open via skipOnError) instead of hanging.
+const rateLimitRedis = new Redis(env.REDIS_URL, {
+  maxRetriesPerRequest: 1,
+  connectTimeout: 1000,
+  enableOfflineQueue: false,
+});
+rateLimitRedis.on("error", () => {});
 
 const app = await buildApp({
   logger,
+  prisma,
+  sessionTtlHours: env.SESSION_TTL_HOURS,
+  rateLimit: { max: env.RATE_LIMIT_MAX, loginMax: env.RATE_LIMIT_LOGIN_MAX, redis: rateLimitRedis },
   checks: {
     database: () => checkDatabase(prisma),
     redis: () => checkRedis(redis),
@@ -20,7 +32,7 @@ const app = await buildApp({
 
 onShutdown(logger, async () => {
   await app.close();
-  await Promise.allSettled([prisma.$disconnect(), redis.quit()]);
+  await Promise.allSettled([prisma.$disconnect(), redis.quit(), rateLimitRedis.quit()]);
 });
 
 try {

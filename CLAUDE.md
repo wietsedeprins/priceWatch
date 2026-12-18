@@ -144,6 +144,16 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
   maps them to `{ error: { code, message, details?, requestId } }`. Zod errors -> 400.
 - Health: API `/api/health` (deps, 503 when degraded) and `/api/health/live`; workers and
   MCP serve `/health` and `/health/live` on an internal port.
+- Auth (Sprint 1): `Authorization: Bearer` with session tokens (`pws_`) or scoped API keys
+  (`pwk_`); only SHA-256 hashes are stored. Routes default to scope `read` (GET) / `write`
+  (mutations); set `config: { scope: "admin" }` or `config: { public: true }` explicitly.
+  Always load personal data through `userId`-filtered queries (`findOwned` pattern) and
+  return 404 for other users' resources.
+- Every mutation writes an audit row via `writeAudit(tx, actor, ...)` in the same transaction.
+- Money in/out of the API: strings with 2 decimals (`moneySchema`, `decimalToString`).
+- Admin CLI: `pnpm --filter @pricewatch/api cli <user:create|user:password|apikey:create|apikey:list|apikey:revoke>`.
+- Integration tests run against a fresh `<db>_test` database (global setup runs
+  `prisma migrate deploy`); use helpers in `tests/integration/helpers.ts`.
 - Apps take their dependencies via injection (`buildApp({ logger, checks })`) so unit tests
   run without infrastructure.
 - Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
@@ -154,7 +164,7 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
 | Sprint                  | Scope                                                              | Status      |
 | ----------------------- | ------------------------------------------------------------------ | ----------- |
 | 0 - Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Done        |
-| 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Not started |
+| 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Done        |
 | 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Not started |
 | 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Not started |
 | 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Not started |

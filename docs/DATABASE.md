@@ -1,8 +1,8 @@
 # Databaseontwerp
 
-> Afgeleid uit spec §4. Het schema hieronder is de **referentiekern**; de implementatie
-> (Sprint 1) voegt migraties, indexen, unieke constraints, tenant-isolatie, outbox en
-> notificatie-idempotentie toe.
+> Afgeleid uit spec §4, geïmplementeerd in Sprint 1. Bron van waarheid:
+> `packages/database/prisma/schema.prisma` en de migraties in `packages/database/prisma/migrations/`.
+> Het referentieschema uit de spec staat in `docs/spec/` (PDF, p. 7–10).
 
 De database is multi-user-ready, ook al start PriceWatch met één account. Persoonlijke
 gegevens worden aan `user_id` gekoppeld.
@@ -11,7 +11,7 @@ gegevens worden aan `user_id` gekoppeld.
 
 | Groep            | Tabellen                                                     |
 | ---------------- | ------------------------------------------------------------ |
-| Gebruikers       | users, user_settings                                         |
+| Gebruikers       | users, user_settings, sessions, api_keys                     |
 | Productcatalogus | products, product_identifiers                                |
 | Monitoring       | tracked_products, price_rules                                |
 | Webshops         | retailers, retailer_domains                                  |
@@ -40,6 +40,8 @@ USERS 1---N NOTIFICATION_CHANNELS
 USERS 1---N PUSH_SUBSCRIPTIONS
 ALERTS 1---N NOTIFICATION_LOGS
 USERS 1---N AUDIT_LOGS
+USERS 1---N SESSIONS
+USERS 1---N API_KEYS
 ```
 
 ## Aanvullende implementatieregels
@@ -52,326 +54,55 @@ USERS 1---N AUDIT_LOGS
 - Tenant-gebonden unieke constraints toevoegen waar nodig. Het `@@unique([type, value])`
   op `ProductIdentifier` is globaal en moet bij commerciële multi-tenant inzet herzien worden.
 
-## Aandachtspunten bij implementatie (open punten)
+## Implementatie (Sprint 1)
 
-- **Prisma-versie (beslist in Sprint 0):** Prisma **7.10.1**, exact gepind. Gevolgen t.o.v.
-  het referentieschema hieronder:
-  - generator `prisma-client` (niet `prisma-client-js`) met `output = "../src/generated/prisma"`;
-  - geen `url` in het `datasource`-blok: de URL staat in `packages/database/prisma.config.ts`;
-  - runtime via driver adapter `@prisma/adapter-pg` (`createPrismaClient()`), geen Rust-engine.
-    Upgrade later bewust (alle drie de Prisma-pakketten samen).
-- Sprint 0 bevat enkel `system_settings` (migratie `init`); het volledige model volgt in Sprint 1.
-- `NotificationLog` heeft in de referentie enkel een index op `(alertId, channelId)`;
-  maak hiervan (of van een expliciete idempotency key) een **unieke** constraint.
-- `role` is een `String`; overweeg een enum.
-- Snake_case tabelnamen (`@@map`) zijn consistent met de tabellenlijst hierboven.
+### Afwijkingen t.o.v. het referentieschema
 
-## Referentie Prisma-schema
+| Onderwerp                 | Keuze                                                                                                                  | Waarom                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Prisma                    | **7.10.1** gepind; generator `prisma-client`, URL in `prisma.config.ts`, driver adapter `@prisma/adapter-pg`           | Eén consistente, actuele versie (spec §11)                         |
+| Tijdstempels              | `timestamptz(3)`                                                                                                       | Tijdzones (Europe/Brussels, zomer-/wintertijd) ondubbelzinnig      |
+| Kolomnamen                | camelCase (Prisma-standaard); tabellen snake_case via `@@map`                                                          | Consistent met de tabellenlijst                                    |
+| `users.role`              | enum `UserRole` (`USER`, `ADMIN`)                                                                                      | Geen vrije tekst                                                   |
+| Landen                    | enum `Country` (`BE`, `NL`, `DE`, `FR`) voor `tracked_products.countries`, offers, retailers, search runs, identifiers | Typeveiligheid                                                     |
+| Identifiers               | enum `IdentifierType` (`EAN`, `GTIN`, `MPN`, `UPC`)                                                                    | Geen vrije tekst                                                   |
+| `price_rules`             | uniek `(trackedProductId, type)`                                                                                       | "Drempel instellen" is een upsert per type                         |
+| `notification_logs`       | uniek `(alertId, channelId)` + `attempts`                                                                              | Eén levering per alert per kanaal: retries sturen nooit dubbel     |
+| `notification_channels`   | uniek `(userId, type, destination)`                                                                                    | Geen dubbele kanalen                                               |
+| `price_observations`      | extra `sourceUrl`, `extractionMethod`                                                                                  | Herkomst bewaren (spec §3 prijsregels)                             |
+| `outbox_events`           | extra `lastError`                                                                                                      | Diagnose van mislukte verwerking                                   |
+| `search_sources.name`     | uniek                                                                                                                  | Providers op naam configureren                                     |
+| `user_settings.updatedAt` | toegevoegd                                                                                                             | Wijzigingen traceerbaar                                            |
+| `sessions`, `api_keys`    | nieuwe tabellen                                                                                                        | Authenticatie (dashboard) en scoped, roteerbare API-sleutels (MCP) |
+| FK-gedrag                 | alerts/notification logs cascaden met hun ouder; `alerts.offerId` en `search_runs.sourceId` → `SET NULL`               | Gebruiker verwijderen ruimt persoonlijke data op; catalogus blijft |
 
-```prisma
-generator client {
-  provider = "prisma-client-js"
-}
+### Constraints in de migratie (niet uitdrukbaar in Prisma)
 
-datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
+- Bedragen ≥ 0 (`product_offers`, `price_observations`, `alerts`); `matchScore` 0–100; valuta `^[A-Z]{3}$`.
+- `price_rules`: drempel > 0, percentage 0–100, en de waarde moet bij het type passen
+  (`BELOW/EQUALS_THRESHOLD` → `thresholdPrice`, `PERCENTAGE_DROP` → `percentage`, overige → geen waarde).
+- `user_settings`: `productLimit` 1–1000, `dailyCheckTime` `HH:MM`.
+- `tracked_products.countries` minstens één land.
+- **Trigger `tracked_products_active_limit`**: weigert een nieuw of geheractiveerd actief
+  gevolgd product boven `user_settings.productLimit` (standaard 25). Een advisory lock per
+  gebruiker serialiseert gelijktijdige inserts. De API controleert eerst zelf (nette `422`) met
+  dezelfde lock; de trigger is de garantie voor elke andere schrijver.
 
-enum ProductCondition { NEW REFURBISHED USED }
-enum CheckFrequency { DAILY MANUAL }
-enum SearchStatus { PENDING RUNNING COMPLETED PARTIAL FAILED }
-enum AlertStatus { PENDING SENT PARTIAL FAILED RESOLVED }
-enum AlertRuleType {
-  BELOW_THRESHOLD EQUALS_THRESHOLD PERCENTAGE_DROP
-  NEW_LOWEST_PRICE NEW_OFFER
-}
-enum NotificationType { EMAIL WEB_PUSH }
-enum NotificationStatus { PENDING SENT FAILED }
-enum SourceType { SEARCH_API RETAILER_API PRODUCT_FEED JSON_LD BROWSER }
+### Catalogus en multi-tenancy
 
-model User {
-  id                   String                @id @default(uuid()) @db.Uuid
-  email                String                @unique
-  passwordHash         String?
-  name                 String?
-  role                 String                @default("USER")
-  active               Boolean               @default(true)
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
-  settings             UserSettings?
-  trackedProducts      TrackedProduct[]
-  notificationChannels NotificationChannel[]
-  pushSubscriptions    PushSubscription[]
-  auditLogs            AuditLog[]
-}
+`products` en `product_identifiers` vormen een **gedeelde catalogus**: dezelfde EAN wordt door
+meerdere gebruikers hergebruikt; persoonlijke data hangt aan `tracked_products.userId`.
+Catalogusvelden zijn alleen wijzigbaar zolang één gebruiker het product volgt.
+`@@unique([type, value])` op identifiers is globaal: herzien vóór commerciële multi-tenant inzet
+(bv. per tenant scheiden of catalogusbeheer centraliseren).
 
-model UserSettings {
-  id             String @id @default(uuid()) @db.Uuid
-  userId         String @unique @db.Uuid
-  timezone       String @default("Europe/Brussels")
-  locale         String @default("nl-BE")
-  currency       String @default("EUR")
-  dailyCheckTime String @default("07:00")
-  productLimit   Int    @default(25)
-  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
+### Migraties
 
-model Product {
-  id              String              @id @default(uuid()) @db.Uuid
-  name            String
-  brand           String?
-  model           String?
-  description     String?
-  category        String?
-  imageUrl        String?
-  condition       ProductCondition    @default(NEW)
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  identifiers     ProductIdentifier[]
-  trackedProducts TrackedProduct[]
-  offers          ProductOffer[]
-}
+| Migratie                         | Inhoud                                                     |
+| -------------------------------- | ---------------------------------------------------------- |
+| `20261217175403_init`            | `system_settings` (Sprint 0)                               |
+| `20261217223159_full_data_model` | Volledig datamodel, constraints, limiet-trigger (Sprint 1) |
 
-model ProductIdentifier {
-  id        String  @id @default(uuid()) @db.Uuid
-  productId String  @db.Uuid
-  type      String
-  value     String
-  country   String?
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  @@unique([type, value])
-  @@index([productId])
-}
-
-model TrackedProduct {
-  id         String         @id @default(uuid()) @db.Uuid
-  userId     String         @db.Uuid
-  productId  String         @db.Uuid
-  active     Boolean        @default(true)
-  frequency  CheckFrequency @default(DAILY)
-  countries  String[]       @default(["BE", "NL", "DE", "FR"])
-  addedAt    DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
-  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product    Product        @relation(fields: [productId], references: [id])
-  priceRules PriceRule[]
-  searchRuns SearchRun[]
-  alerts     Alert[]
-  @@unique([userId, productId])
-  @@index([userId, active])
-}
-
-model PriceRule {
-  id               String         @id @default(uuid()) @db.Uuid
-  trackedProductId String         @db.Uuid
-  type             AlertRuleType
-  thresholdPrice   Decimal?       @db.Decimal(12, 2)
-  percentage       Decimal?       @db.Decimal(5, 2)
-  enabled          Boolean        @default(true)
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  trackedProduct   TrackedProduct @relation(fields: [trackedProductId], references: [id], onDelete: Cascade)
-  @@index([trackedProductId, enabled])
-}
-
-model Retailer {
-  id        String           @id @default(uuid()) @db.Uuid
-  name      String
-  country   String?
-  baseUrl   String
-  active    Boolean          @default(true)
-  createdAt DateTime         @default(now())
-  domains   RetailerDomain[]
-  offers    ProductOffer[]
-}
-
-model RetailerDomain {
-  id         String   @id @default(uuid()) @db.Uuid
-  retailerId String   @db.Uuid
-  domain     String   @unique
-  country    String?
-  retailer   Retailer @relation(fields: [retailerId], references: [id], onDelete: Cascade)
-}
-
-model ProductOffer {
-  id            String             @id @default(uuid()) @db.Uuid
-  productId     String             @db.Uuid
-  retailerId    String             @db.Uuid
-  productUrl    String
-  retailerSku   String?
-  productPrice  Decimal            @db.Decimal(12, 2)
-  shippingCost  Decimal?           @db.Decimal(12, 2)
-  totalPrice    Decimal            @db.Decimal(12, 2)
-  currency      String             @default("EUR")
-  country       String
-  condition     ProductCondition   @default(NEW)
-  inStock       Boolean?
-  matchScore    Decimal?           @db.Decimal(5, 2)
-  verifiedAt    DateTime?
-  lastCheckedAt DateTime?
-  active        Boolean            @default(true)
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  product       Product            @relation(fields: [productId], references: [id])
-  retailer      Retailer           @relation(fields: [retailerId], references: [id])
-  observations  PriceObservation[]
-  alerts        Alert[]
-  @@unique([productId, retailerId, productUrl])
-  @@index([productId, totalPrice])
-  @@index([country, active])
-}
-
-model PriceObservation {
-  id           BigInt       @id @default(autoincrement())
-  offerId      String       @db.Uuid
-  productPrice Decimal      @db.Decimal(12, 2)
-  shippingCost Decimal?     @db.Decimal(12, 2)
-  totalPrice   Decimal      @db.Decimal(12, 2)
-  currency     String       @default("EUR")
-  inStock      Boolean?
-  observedAt   DateTime     @default(now())
-  offer        ProductOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
-  @@index([offerId, observedAt(sort: Desc)])
-}
-
-model SearchSource {
-  id         String      @id @default(uuid()) @db.Uuid
-  name       String
-  type       SourceType
-  baseUrl    String?
-  enabled    Boolean     @default(true)
-  country    String?
-  priority   Int         @default(100)
-  config     Json?
-  createdAt  DateTime    @default(now())
-  searchRuns SearchRun[]
-}
-
-model SearchRun {
-  id               String         @id @default(uuid()) @db.Uuid
-  trackedProductId String         @db.Uuid
-  sourceId         String?        @db.Uuid
-  status           SearchStatus   @default(PENDING)
-  query            String
-  country          String
-  resultsFound     Int            @default(0)
-  resultsAccepted  Int            @default(0)
-  errorMessage     String?
-  startedAt        DateTime?
-  finishedAt       DateTime?
-  createdAt        DateTime       @default(now())
-  trackedProduct   TrackedProduct @relation(fields: [trackedProductId], references: [id], onDelete: Cascade)
-  source           SearchSource?  @relation(fields: [sourceId], references: [id])
-  results          SearchResult[]
-  @@index([trackedProductId, createdAt])
-}
-
-model SearchResult {
-  id              String    @id @default(uuid()) @db.Uuid
-  searchRunId     String    @db.Uuid
-  productUrl      String
-  title           String
-  extractedData   Json?
-  matchScore      Decimal?  @db.Decimal(5, 2)
-  accepted        Boolean   @default(false)
-  rejectionReason String?
-  createdAt       DateTime  @default(now())
-  searchRun       SearchRun @relation(fields: [searchRunId], references: [id], onDelete: Cascade)
-  @@index([searchRunId, accepted])
-}
-
-model Alert {
-  id               String            @id @default(uuid()) @db.Uuid
-  trackedProductId String            @db.Uuid
-  offerId          String?           @db.Uuid
-  ruleType         AlertRuleType
-  observedPrice    Decimal           @db.Decimal(12, 2)
-  thresholdPrice   Decimal?          @db.Decimal(12, 2)
-  status           AlertStatus       @default(PENDING)
-  dedupeKey        String            @unique
-  createdAt        DateTime          @default(now())
-  resolvedAt       DateTime?
-  trackedProduct   TrackedProduct    @relation(fields: [trackedProductId], references: [id])
-  offer            ProductOffer?     @relation(fields: [offerId], references: [id])
-  events           AlertEvent[]
-  notifications    NotificationLog[]
-  @@index([trackedProductId, createdAt])
-}
-
-model AlertEvent {
-  id        String   @id @default(uuid()) @db.Uuid
-  alertId   String   @db.Uuid
-  eventType String
-  payload   Json?
-  createdAt DateTime @default(now())
-  alert     Alert    @relation(fields: [alertId], references: [id], onDelete: Cascade)
-}
-
-model NotificationChannel {
-  id          String            @id @default(uuid()) @db.Uuid
-  userId      String            @db.Uuid
-  type        NotificationType
-  destination String
-  enabled     Boolean           @default(true)
-  createdAt   DateTime          @default(now())
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  logs        NotificationLog[]
-}
-
-model PushSubscription {
-  id        String    @id @default(uuid()) @db.Uuid
-  userId    String    @db.Uuid
-  endpoint  String    @unique
-  p256dh    String
-  auth      String
-  expiresAt DateTime?
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model NotificationLog {
-  id           String              @id @default(uuid()) @db.Uuid
-  alertId      String              @db.Uuid
-  channelId    String              @db.Uuid
-  status       NotificationStatus  @default(PENDING)
-  providerId   String?
-  errorMessage String?
-  sentAt       DateTime?
-  createdAt    DateTime            @default(now())
-  alert        Alert               @relation(fields: [alertId], references: [id])
-  channel      NotificationChannel @relation(fields: [channelId], references: [id])
-  @@index([alertId, channelId])
-}
-
-model AuditLog {
-  id         String   @id @default(uuid()) @db.Uuid
-  userId     String?  @db.Uuid
-  actor      String
-  action     String
-  entityType String
-  entityId   String?
-  metadata   Json?
-  createdAt  DateTime @default(now())
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  @@index([userId, createdAt])
-}
-
-model SystemSetting {
-  key       String   @id
-  value     Json
-  updatedAt DateTime @updatedAt
-}
-
-model OutboxEvent {
-  id          String    @id @default(uuid()) @db.Uuid
-  eventType   String
-  aggregateId String    @db.Uuid
-  payload     Json
-  processedAt DateTime?
-  attempts    Int       @default(0)
-  createdAt   DateTime  @default(now())
-  @@index([processedAt, createdAt])
-}
-```
+Lokaal: `pnpm db:migrate`. Productie: `docker compose --profile migrate run --rm migrate`.
+De integratietests maken telkens een verse database `<db>_test` aan, passen alle migraties toe
+met `prisma migrate deploy` en controleren dat er geen drift is met `schema.prisma`.
