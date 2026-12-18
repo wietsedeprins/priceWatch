@@ -1,5 +1,12 @@
 import { checkDatabase, createPrismaClient } from "@pricewatch/database";
-import { checkRedis, createLogger, createRedisConnection, onShutdown } from "@pricewatch/shared";
+import {
+  checkRedis,
+  createLogger,
+  createRedisConnection,
+  onShutdown,
+  QUEUE_NAMES,
+} from "@pricewatch/shared";
+import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { buildApp } from "./app.js";
 import { loadApiEnv } from "./env.js";
@@ -19,9 +26,13 @@ const rateLimitRedis = new Redis(env.REDIS_URL, {
 });
 rateLimitRedis.on("error", () => {});
 
+// Manual checks ("Controleer nu") are queued for the worker; the API never runs them itself.
+const checkQueue = new Queue(QUEUE_NAMES.priceCheck, { connection: redis });
+
 const app = await buildApp({
   logger,
   prisma,
+  checkQueue,
   sessionTtlHours: env.SESSION_TTL_HOURS,
   rateLimit: { max: env.RATE_LIMIT_MAX, loginMax: env.RATE_LIMIT_LOGIN_MAX, redis: rateLimitRedis },
   checks: {
@@ -32,6 +43,7 @@ const app = await buildApp({
 
 onShutdown(logger, async () => {
   await app.close();
+  await checkQueue.close();
   await Promise.allSettled([prisma.$disconnect(), redis.quit(), rateLimitRedis.quit()]);
 });
 

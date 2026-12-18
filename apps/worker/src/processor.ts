@@ -1,43 +1,106 @@
-import type { Logger } from "@pricewatch/shared";
-import type { Job } from "bullmq";
-import { z } from "zod";
-import type { DiscoveryJobResult } from "./discovery/run-discovery.js";
-
-/** Payload of a price-check job. */
-export const priceCheckJobSchema = z.object({
-  trigger: z.enum(["daily", "manual"]),
-  trackedProductId: z.uuid().optional(),
-  requestedAt: z.iso.datetime(),
-});
-export type PriceCheckJobData = z.infer<typeof priceCheckJobSchema>;
+import {
+  checkProductJobSchema,
+  dailyRunJobSchema,
+  PRICE_CHECK_JOBS,
+  type CheckTrigger,
+  type Logger,
+} from "@pricewatch/shared";
+import { UnrecoverableError, type Job } from "bullmq";
+import type { ZodType } from "zod";
+import type { PriceCheckRunResult } from "./price-check/check.js";
+import { acquireCheckLock, releaseCheckLock, type LockRedis } from "./price-check/lock.js";
 
 export type PriceCheckResult =
-  { status: "skipped"; reason: string } | { status: "completed"; discovery: DiscoveryJobResult };
+  | PriceCheckRunResult
+  | { status: "fanned-out"; checkDate: string | null; enqueued: number }
+  | { status: "synced"; upserted: number; unchanged: number; removed: number };
 
 export interface PriceCheckDeps {
-  /** Discovery + persistence for one tracked product (Sprint 2). */
-  discover?: (trackedProductId: string, jobKey: string) => Promise<DiscoveryJobResult | null>;
+  /** Discovery, persistence and alert evaluation for one tracked product. */
+  runCheck: (params: {
+    trackedProductId: string;
+    checkKey: string;
+    trigger: CheckTrigger;
+  }) => Promise<PriceCheckRunResult>;
+  /** Daily fan-out for one user. */
+  enqueueDailyChecks: (
+    userId: string,
+    scheduledAt: Date,
+  ) => Promise<{ checkDate: string | null; enqueued: number }>;
+  syncSchedulers: () => Promise<{ upserted: number; unchanged: number; removed: number }>;
+  /** Per-product lock (Redis). Without it checks are not serialised (unit tests). */
+  lock?: { redis: LockRedis; ttlMs: number };
+}
+
+type ProcessorJob = Pick<Job, "id" | "name" | "data"> & {
+  opts?: { prevMillis?: number };
+  timestamp?: number;
+};
+
+function parse<T>(schema: ZodType<T>, job: ProcessorJob): T {
+  const parsed = schema.safeParse(job.data);
+  // An invalid payload never becomes valid by retrying.
+  if (!parsed.success) throw new UnrecoverableError(`Invalid ${job.name} payload`);
+  return parsed.data;
 }
 
 /**
- * Price-check job: for a tracked product, discover and store its offers.
- * The job id is the idempotency key, so a retried job never stores results twice.
- * Fan-out of the daily run and threshold evaluation follow in Sprint 3.
+ * The moment a scheduler job was planned for (BullMQ stores it as `prevMillis`), so a
+ * daily run that starts late or is retried still belongs to its own calendar day.
  */
-export function createPriceCheckProcessor(logger: Logger, deps: PriceCheckDeps = {}) {
-  return async (job: Pick<Job, "id" | "name" | "data">): Promise<PriceCheckResult> => {
-    const data = priceCheckJobSchema.parse(job.data);
-    logger.info(
-      { jobId: job.id, trigger: data.trigger, trackedProductId: data.trackedProductId },
-      "Price check job received",
-    );
-    if (!data.trackedProductId) {
-      return { status: "skipped", reason: "Daily fan-out is implemented in Sprint 3" };
+export function scheduledAt(job: ProcessorJob, now = Date.now()): Date {
+  return new Date(job.opts?.prevMillis ?? job.timestamp ?? now);
+}
+
+/**
+ * Price-check queue processor. Job types:
+ * - `daily-run` (from a user's Job Scheduler): enqueue one check per active daily product;
+ * - `check-product` (daily or manual): run one price check under a per-product lock;
+ * - `sync-schedulers` (maintenance): align Job Schedulers with user settings.
+ * The job id is the idempotency key of a check, so retries and duplicates are harmless.
+ */
+export function createPriceCheckProcessor(logger: Logger, deps: PriceCheckDeps) {
+  return async (job: ProcessorJob): Promise<PriceCheckResult> => {
+    switch (job.name) {
+      case PRICE_CHECK_JOBS.dailyRun: {
+        const data = parse(dailyRunJobSchema, job);
+        const at = scheduledAt(job);
+        logger.info({ jobId: job.id, userId: data.userId, scheduledAt: at }, "Daily run started");
+        return { status: "fanned-out", ...(await deps.enqueueDailyChecks(data.userId, at)) };
+      }
+      case PRICE_CHECK_JOBS.syncSchedulers:
+        return { status: "synced", ...(await deps.syncSchedulers()) };
+      case PRICE_CHECK_JOBS.checkProduct: {
+        const data = parse(checkProductJobSchema, job);
+        const checkKey = job.id ?? `${data.trackedProductId}_${data.requestedAt ?? Date.now()}`;
+        const log = {
+          jobId: job.id,
+          trigger: data.trigger,
+          trackedProductId: data.trackedProductId,
+        };
+        logger.info(log, "Price check started");
+        const lock = deps.lock;
+        if (
+          lock &&
+          !(await acquireCheckLock(lock.redis, data.trackedProductId, checkKey, lock.ttlMs))
+        ) {
+          logger.info(log, "Another check of this product is running; skipped");
+          return { status: "skipped", reason: "Another check of this product is running" };
+        }
+        try {
+          const result = await deps.runCheck({
+            trackedProductId: data.trackedProductId,
+            checkKey,
+            trigger: data.trigger,
+          });
+          logger.info({ ...log, status: result.status }, "Price check finished");
+          return result;
+        } finally {
+          if (lock) await releaseCheckLock(lock.redis, data.trackedProductId, checkKey);
+        }
+      }
+      default:
+        throw new UnrecoverableError(`Unknown price-check job: ${job.name}`);
     }
-    if (!deps.discover) return { status: "skipped", reason: "Discovery not configured" };
-    const jobKey = `job:${job.id ?? `${data.trackedProductId}:${data.requestedAt}`}`;
-    const result = await deps.discover(data.trackedProductId, jobKey);
-    if (!result) return { status: "skipped", reason: "Tracked product missing or inactive" };
-    return { status: "completed", discovery: result };
   };
 }

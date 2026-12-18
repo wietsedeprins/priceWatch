@@ -122,6 +122,48 @@ De scheduler moet zomer- en wintertijd correct verwerken. Gebruik BullMQ Job Sch
 (`upsertJobScheduler`) met `tz: "Europe/Brussels"`, niet de oude repeatable-job-API.
 Voorzie ook een handmatige "Controleer nu"-actie.
 
+### Implementatie (Sprint 3)
+
+- **Job Schedulers**: per gebruiker met actieve dagelijkse producten één scheduler
+  `daily-check_<userId>` (`upsertJobScheduler`, `pattern` uit `user_settings.dailyCheckTime`,
+  `tz` uit `user_settings.timezone`; standaard `0 7 * * *` in `Europe/Brussels`). Cron in de
+  IANA-tijdzone houdt 07:00 lokale tijd vast over zomer- en wintertijd (07:00 = 05:00 UTC in de
+  zomer, 06:00 UTC in de winter). Een onderhoudsjob `sync-schedulers` (elke 5 min + bij start)
+  houdt schedulers in lijn met de instellingen en verwijdert die van gebruikers zonder dagelijkse
+  producten.
+- **Jobs** op de queue `price-check`: `daily-run` (fan-out: één `check-product` per actief
+  dagelijks product), `check-product` (dagelijks of handmatig) en `sync-schedulers`.
+  Job-ids zijn idempotentiesleutels (BullMQ weigert `:` in eigen ids): `check_<product>_<JJJJMMDD>`
+  (één dagelijkse controle per lokale kalenderdag) en `manual_<product>_<minuut>`
+  ("Controleer nu", dubbelklik-veilig). Retries: 4 pogingen, exponentiële backoff vanaf 30 s.
+- **Locking en herstel**: Redis-lock per product (`pricewatch:lock:price-check:<id>`, eigenaar =
+  job-id, zodat een herstarte job zijn eigen lock overneemt); BullMQ-stalled-detectie
+  (`lockDuration` 5 min, `maxStalledCount` 2) zet jobs van een gestorven worker terug in de wachtrij.
+  Een `price_checks`-rij per job-id maakt de controle hervatbaar: opgeslagen zoekruns worden
+  hergebruikt (`runKey`), een afgeronde controle wordt nooit opnieuw geëvalueerd.
+- **Evaluatie** (`packages/price-engine`, zonder database): enkel waarnemingen die
+  _alert-geschikt_ zijn tellen (geverifieerde match, gekende verzendkosten, EUR, op voorraad,
+  incl. btw, levert in België) binnen de landen en conditie van het product. Regels:
+
+  | Regel              | Voorwaarde                                                       |
+  | ------------------ | ---------------------------------------------------------------- |
+  | `BELOW_THRESHOLD`  | beste totaalprijs < drempel                                      |
+  | `EQUALS_THRESHOLD` | beste totaalprijs ≤ drempel (drempel bereikt)                    |
+  | `PERCENTAGE_DROP`  | daling ≥ percentage t.o.v. de beste prijs van de vorige controle |
+  | `NEW_LOWEST_PRICE` | beste totaalprijs < historisch laagste (vereist historiek)       |
+  | `NEW_OFFER`        | geschikte aanbieding voor het eerst gezien (vereist historiek)   |
+
+  Percentages en vergelijkingen zijn exact (gehele centen/honderdsten, BigInt).
+
+- **Alerts en outbox**: in één transactie (met `pg_advisory_xact_lock` per product) worden alert,
+  `alert_events` en `outbox_events` (`alert.created`) aangemaakt samen met het resultaat van de
+  controle. `dedupeKey` = SHA-256 van gebruiker, product, aanbieding, regeltype, prijsniveau (centen)
+  en regelparameters; uniek in de database, dus geen dubbele alerts over retries en controles heen.
+- **Outbox-relay** (worker, elke 5 s): `FOR UPDATE SKIP LOCKED`, job-id `outbox_<eventId>` op de
+  queue `notifications`; verzending volgt in Sprint 4.
+- **Logs**: gestructureerde logs per stap (gestart, discovery, geëvalueerd, alerts, dedupe) en
+  het controlelogboek `price_checks` (via `GET /api/products/:id/checks`).
+
 ## Discovery Engine (`packages/discovery`)
 
 Providers implementeren één gemeenschappelijke interface, zodat een zoekprovider later

@@ -7,6 +7,7 @@ import {
 import type { Prisma, PrismaClient } from "@pricewatch/database";
 import type { AuthContext } from "../auth/context.js";
 import { writeAudit } from "../lib/audit.js";
+import { priceStats } from "./checks.js";
 import { decimalToString, iso } from "../lib/serialize.js";
 import {
   CATALOGUE_FIELDS,
@@ -255,6 +256,7 @@ export async function getProduct(prisma: PrismaClient, userId: string, id: strin
     ...toProductDto(tracked),
     offerCount,
     bestOffer: bestOffer ? toOfferDto(bestOffer) : null,
+    priceStats: await priceStats(prisma, tracked.id),
   };
 }
 

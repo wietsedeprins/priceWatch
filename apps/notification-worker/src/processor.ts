@@ -1,12 +1,13 @@
-import type { Logger } from "@pricewatch/shared";
+import {
+  notificationJobSchema,
+  type Logger,
+  type NotificationJobPayload,
+} from "@pricewatch/shared";
 import type { Job } from "bullmq";
-import { z } from "zod";
 
 /** Payload of a notification job (delivery is implemented in Sprint 4). */
-export const notificationJobSchema = z.object({
-  outboxEventId: z.uuid(),
-});
-export type NotificationJobData = z.infer<typeof notificationJobSchema>;
+export { notificationJobSchema };
+export type NotificationJobData = NotificationJobPayload;
 
 export interface NotificationResult {
   status: "skipped";

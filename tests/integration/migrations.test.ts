@@ -12,6 +12,7 @@ const EXPECTED_TABLES = [
   "notification_channels",
   "notification_logs",
   "outbox_events",
+  "price_checks",
   "price_observations",
   "price_rules",
   "product_identifiers",

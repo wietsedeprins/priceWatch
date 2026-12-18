@@ -5,6 +5,7 @@ import type {
   RetailerIdentity,
 } from "@pricewatch/discovery";
 import { Prisma, type PrismaClient } from "@pricewatch/database";
+import { assessAlertEligibility } from "@pricewatch/price-engine";
 
 type Tx = Prisma.TransactionClient;
 
@@ -106,10 +107,13 @@ export async function persistDiscoveryReport(
     productId: string;
     jobKey: string;
     report: DiscoveryReport;
+    /** The price check (Sprint 3) the search runs belong to. */
+    priceCheckId?: string;
     now?: Date;
   },
 ): Promise<PersistSummary> {
   const { report, trackedProductId, productId, jobKey } = params;
+  const priceCheckId = params.priceCheckId ?? null;
   const now = params.now ?? new Date();
   const winners = new Set(report.offers);
   const summary: PersistSummary = {
@@ -142,6 +146,7 @@ export async function persistDiscoveryReport(
             trackedProductId,
             sourceId,
             runKey,
+            priceCheckId,
             status: RUN_STATUS[run.status],
             query: run.queries.join(" | ").slice(0, 1000),
             country: run.country,
@@ -193,6 +198,14 @@ export async function persistDiscoveryReport(
             create: { productId, retailerId, productUrl: r.url, ...fields },
             update: fields,
           });
+          const eligibility = assessAlertEligibility({
+            verified: r.verified,
+            shippingKnown: r.price.complete,
+            currency: r.offer.currency,
+            inStock: r.offer.inStock ?? null,
+            priceIncludesVat: r.offer.priceIncludesVat ?? null,
+            deliversToBelgium: r.offer.deliversToBelgium ?? null,
+          });
           await tx.priceObservation.create({
             data: {
               offerId: offer.id,
@@ -206,6 +219,7 @@ export async function persistDiscoveryReport(
               sourceUrl: r.offer.sourceUrl.slice(0, 2000),
               extractionMethod: r.offer.sourceType,
               observedAt: new Date(r.offer.extractedAt),
+              alertEligible: eligibility.eligible,
             },
           });
           summary.offersUpserted++;

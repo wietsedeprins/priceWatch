@@ -7,13 +7,19 @@
  *   pnpm --filter @pricewatch/worker cli feed:disable <name>
  *   pnpm --filter @pricewatch/worker cli shipping:set <domain> <cost> [freeFrom]
  *   pnpm --filter @pricewatch/worker cli shipping:list
+ *   pnpm --filter @pricewatch/worker cli check <trackedProductId>     (discovery + alert rules, stored)
+ *   pnpm --filter @pricewatch/worker cli schedulers:sync
+ *   pnpm --filter @pricewatch/worker cli schedulers:list
  *
  * In Docker: docker compose exec worker node dist/cli.js <command> ...
  */
 import { randomUUID } from "node:crypto";
 import { createDiscovery, feedConfigSchema } from "@pricewatch/discovery";
 import { createPrismaClient, type Prisma } from "@pricewatch/database";
-import { createLogger, createRedisConnection } from "@pricewatch/shared";
+import { createLogger, createRedisConnection, QUEUE_NAMES } from "@pricewatch/shared";
+import { Queue } from "bullmq";
+import { runPriceCheck } from "./price-check/check.js";
+import { syncDailySchedulers } from "./price-check/schedule.js";
 import {
   loadDiscoveryRequest,
   loadFeedSources,
@@ -34,7 +40,7 @@ const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL, poolMax: 2 })
 
 function usage(): never {
   process.stderr.write(
-    "Usage: cli <discover <trackedProductId> [--dry-run] | feed:add <name> <url> <retailer> <country> [shipCost] [freeFrom] | feed:list | feed:disable <name> | shipping:set <domain> <cost> [freeFrom] | shipping:list>\n",
+    "Usage: cli <discover <trackedProductId> [--dry-run] | feed:add <name> <url> <retailer> <country> [shipCost] [freeFrom] | feed:list | feed:disable <name> | shipping:set <domain> <cost> [freeFrom] | shipping:list | check <trackedProductId> | schedulers:sync | schedulers:list>\n",
   );
   process.exit(2);
 }
@@ -160,6 +166,59 @@ async function main(): Promise<void> {
     }
     case "shipping:list": {
       out(await loadShippingProfiles(prisma, logger));
+      return;
+    }
+    case "check": {
+      // A full manual price check outside the queue: discovery, storage and alert rules.
+      const [id] = args;
+      if (!id) usage();
+      const redis = createRedisConnection(env.REDIS_URL);
+      const runtime = createDiscovery({
+        env,
+        redis,
+        feeds: await loadFeedSources(prisma, logger),
+        shippingProfiles: await loadShippingProfiles(prisma, logger),
+        logger,
+      });
+      try {
+        out(
+          await runPriceCheck(
+            {
+              prisma,
+              logger,
+              discover: (p) =>
+                runDiscoveryForTrackedProduct({ prisma, discovery: runtime.service, logger, ...p }),
+            },
+            { trackedProductId: id, checkKey: `cli_${randomUUID()}`, trigger: "manual" },
+          ),
+        );
+      } finally {
+        await runtime.close();
+        await redis.quit();
+      }
+      return;
+    }
+    case "schedulers:sync":
+    case "schedulers:list": {
+      const redis = createRedisConnection(env.REDIS_URL);
+      const queue = new Queue(QUEUE_NAMES.priceCheck, { connection: redis });
+      try {
+        if (command === "schedulers:sync") out(await syncDailySchedulers(prisma, queue, logger));
+        else
+          out(
+            (await queue.getJobSchedulers(0, -1, true)).map((s) => ({
+              id: s.key,
+              name: s.name,
+              pattern: s.pattern ?? null,
+              every: s.every ?? null,
+              tz: s.tz ?? null,
+              next: s.next ? new Date(s.next).toISOString() : null,
+            })),
+          );
+      } finally {
+        await queue.close();
+        await redis.quit();
+      }
       return;
     }
     default:

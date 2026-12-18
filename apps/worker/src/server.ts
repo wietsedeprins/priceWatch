@@ -5,16 +5,24 @@ import {
   createLogger,
   createRedisConnection,
   onShutdown,
+  PRICE_CHECK_JOBS,
   QUEUE_NAMES,
   startHealthServer,
 } from "@pricewatch/shared";
-import { Worker } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import {
   loadFeedSources,
   loadShippingProfiles,
   runDiscoveryForTrackedProduct,
 } from "./discovery/run-discovery.js";
 import { loadWorkerEnv } from "./env.js";
+import { markCheckFailed, runPriceCheck } from "./price-check/check.js";
+import { startOutboxRelay } from "./price-check/outbox.js";
+import {
+  enqueueDailyChecks,
+  ensureSyncScheduler,
+  syncDailySchedulers,
+} from "./price-check/schedule.js";
 import { createPriceCheckProcessor } from "./processor.js";
 
 const env = loadWorkerEnv();
@@ -30,7 +38,11 @@ logger.info(
 );
 
 /** Discovery is configured per job so feed/shipping changes in the database apply immediately. */
-async function discover(trackedProductId: string, jobKey: string) {
+async function discover(params: {
+  trackedProductId: string;
+  jobKey: string;
+  priceCheckId: string;
+}) {
   const runtime = createDiscovery({
     env,
     redis: connection,
@@ -43,20 +55,58 @@ async function discover(trackedProductId: string, jobKey: string) {
       prisma,
       discovery: runtime.service,
       logger,
-      trackedProductId,
-      jobKey,
+      ...params,
     });
   } finally {
     await runtime.close();
   }
 }
 
-const worker = new Worker(QUEUE_NAMES.priceCheck, createPriceCheckProcessor(logger, { discover }), {
+const priceCheckQueue = new Queue(QUEUE_NAMES.priceCheck, { connection });
+const notificationQueue = new Queue(QUEUE_NAMES.notifications, { connection });
+
+const processor = createPriceCheckProcessor(logger, {
+  runCheck: (params) => runPriceCheck({ prisma, logger, discover }, params),
+  enqueueDailyChecks: (userId, scheduledAt) =>
+    enqueueDailyChecks(prisma, priceCheckQueue, logger, { userId, scheduledAt }),
+  syncSchedulers: () => syncDailySchedulers(prisma, priceCheckQueue, logger),
+  lock: { redis: connection, ttlMs: env.PRICE_CHECK_LOCK_TTL_MS },
+});
+
+const worker = new Worker(QUEUE_NAMES.priceCheck, processor, {
   connection,
   concurrency: env.WORKER_CONCURRENCY,
+  // Worker recovery: a job whose worker died (no lock renewal) is detected as stalled and
+  // moved back to waiting; it is retried with the same job id (idempotent).
+  lockDuration: 5 * 60_000,
+  stalledInterval: 30_000,
+  maxStalledCount: 2,
 });
-worker.on("failed", (job, err) => logger.error({ jobId: job?.id, err }, "Job failed"));
+worker.on("failed", (job, err) => {
+  logger.error(
+    { jobId: job?.id, name: job?.name, attemptsMade: job?.attemptsMade, err },
+    "Job failed",
+  );
+  const finalAttempt = job && job.attemptsMade >= (job.opts.attempts ?? 1);
+  if (finalAttempt && job.name === PRICE_CHECK_JOBS.checkProduct && job.id) {
+    markCheckFailed(prisma, job.id, err.message).catch((e) =>
+      logger.error({ err: e, jobId: job.id }, "Could not mark price check as failed"),
+    );
+  }
+});
+worker.on("stalled", (jobId) => logger.warn({ jobId }, "Job stalled; it will be retried"));
 worker.on("error", (err) => logger.error({ err }, "Worker error"));
+
+// Job Schedulers: the daily check per user (07:00 Europe/Brussels by default) and the
+// maintenance job that keeps them in line with user settings.
+try {
+  await ensureSyncScheduler(priceCheckQueue);
+  await syncDailySchedulers(prisma, priceCheckQueue, logger);
+} catch (err) {
+  logger.error({ err }, "Initial scheduler sync failed; the maintenance job retries it");
+}
+
+const stopOutboxRelay = startOutboxRelay(prisma, notificationQueue, logger);
 
 const health = startHealthServer({
   service: "worker",
@@ -74,6 +124,8 @@ logger.info(
 
 onShutdown(logger, async () => {
   await worker.close();
+  await stopOutboxRelay();
+  await Promise.allSettled([priceCheckQueue.close(), notificationQueue.close()]);
   await new Promise<void>((resolve) => health.close(() => resolve()));
   await Promise.allSettled([prisma.$disconnect(), connection.quit()]);
 });

@@ -162,6 +162,14 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
   decimal strings; exact arithmetic via `addMoney`/`compareMoney` (integer cents). Unknown
   shipping = `shippingCost: null`. Persist idempotently with `runKey`. Tests inject `fetchImpl`/
   `resolveHost`; never hit the network or paid APIs. Worker CLI: `discover`, `feed:*`, `shipping:*`.
+- Price engine (Sprint 3): `@pricewatch/price-engine` is pure (eligibility, exact % math,
+  rule evaluation, `buildDedupeKey`); the worker loads/stores (`apps/worker/src/price-check`).
+  Queue contract (job names, job-id builders, payload schemas) lives in `@pricewatch/shared`
+  (`jobs.ts`); job ids never contain `:`. One `price_checks` row per job id (`checkKey`);
+  alerts + alert_events + outbox_events + check result in one transaction under
+  `pg_advisory_xact_lock`. Only `alertEligible` observations count (verified, known shipping).
+  Daily schedulers: `daily-check_<userId>` with the user's `tz`; DST tests use `getNextMillis`.
+  Worker CLI also: `check`, `schedulers:list`, `schedulers:sync`.
 - Docker: multi-stage, `pnpm deploy --prod`, non-root `node` user, read-only root FS,
   `init: true`, healthchecks, resource limits. Only Caddy publishes ports.
 
@@ -172,7 +180,7 @@ docker compose --profile migrate run --rm migrate   # production migrations (sep
 | 0 - Foundation          | Monorepo, Docker, PostgreSQL, Redis, TypeScript, Prisma, base docs | Done        |
 | 1 - Backend & Database  | Data model, auth, product management, API, price rules             | Done        |
 | 2 - Discovery Engine    | Providers, BE/NL/DE/FR, matching, price processing                 | Done        |
-| 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Not started |
+| 3 - Price Engine        | Scheduler, price history, threshold checks, alerts                 | Done        |
 | 4 - Notifications & PWA | SMTP, Web Push, service worker, notification management            | Not started |
 | 5 - Dashboard & MCP     | Dashboard, charts, product management, 16 MCP tools                | Not started |
 | 6 - Production          | Security, backups, monitoring, VPS, E2E tests                      | Not started |

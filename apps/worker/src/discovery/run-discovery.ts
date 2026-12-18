@@ -114,6 +114,7 @@ export async function runDiscoveryForTrackedProduct(deps: {
   logger: Logger;
   trackedProductId: string;
   jobKey: string;
+  priceCheckId?: string;
   signal?: AbortSignal;
 }): Promise<DiscoveryJobResult | null> {
   const { prisma, logger, trackedProductId } = deps;
@@ -131,6 +132,7 @@ export async function runDiscoveryForTrackedProduct(deps: {
     productId: loaded.productId,
     jobKey: deps.jobKey,
     report,
+    ...(deps.priceCheckId ? { priceCheckId: deps.priceCheckId } : {}),
   });
   const result: DiscoveryJobResult = {
     trackedProductId,

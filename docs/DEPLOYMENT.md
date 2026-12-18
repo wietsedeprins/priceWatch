@@ -62,6 +62,20 @@ pnpm --filter @pricewatch/worker cli feed:list
 pnpm --filter @pricewatch/worker cli shipping:set coolblue.be 0.00
 ```
 
+Prijscontroles en planning (Sprint 3):
+
+```bash
+# Volledige controle van één product (discovery + opslag + alertregels), buiten de wachtrij
+pnpm --filter @pricewatch/worker cli check <trackedProductId>
+# Dagelijkse Job Schedulers tonen / meteen synchroniseren met de gebruikersinstellingen
+pnpm --filter @pricewatch/worker cli schedulers:list
+pnpm --filter @pricewatch/worker cli schedulers:sync
+```
+
+De worker maakt de schedulers zelf aan bij het starten en houdt ze elke 5 minuten in lijn met
+`user_settings` (`dailyCheckTime`, `timezone`). `PRICE_CHECK_LOCK_TTL_MS` (standaard 30 min)
+begrenst hoelang één controle een product vergrendelt.
+
 In Docker: `docker compose exec worker node dist/cli.js <commando>`. Playwright zit niet in de
 standaard worker-image; `DISCOVERY_PLAYWRIGHT_ENABLED=true` vereist een image met Chromium
 (gepland in Sprint 6). Zonder Playwright worden JavaScript-only pagina's overgeslagen en gelogd.
